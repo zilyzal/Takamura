@@ -23,11 +23,11 @@ jobs:
           java-version: '21'
           distribution: 'temurin'
 
-      - name: Install Android 17 (API 37) SDK & Build-Tools
+      - name: Install Android 17 (API 37.2) SDK & Build-Tools
         run: |
           SDKM="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
           yes | "$SDKM" --licenses > /dev/null || true
-          "$SDKM" "platforms;android-37.0" "build-tools;37.0.0"
+          "$SDKM" "platforms;android-37.2" "build-tools;37.0.0"
 
       - name: Setup Gradle 9.9.3
         uses: gradle/actions/setup-gradle@v4
