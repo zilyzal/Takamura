@@ -2,6 +2,7 @@ package com.takamura
 
 import android.app.Application
 import androidx.room.Room
+import com.takamura.data.artwork.ArtworkEngine
 import com.takamura.data.local.PreferencesRepository
 import com.takamura.data.local.TakamuraDatabase
 import com.takamura.data.repository.MusicRepository
@@ -14,12 +15,13 @@ class AppContainer(app: Application) {
         app,
         TakamuraDatabase::class.java,
         "takamura.db"
-    ).fallbackToDestructiveMigration().build()
+    ).fallbackToDestructiveMigration(true).build()
 
+    val artworkEngine = ArtworkEngine(app)
     val prefsRepo = PreferencesRepository(app)
     val scanner = MediaLibraryScanner(app)
     val musicRepository = MusicRepository(
-        context = app,
+        artworkEngine = artworkEngine,
         scanner = scanner,
         dao = database.musicDao(),
         prefsRepo = prefsRepo

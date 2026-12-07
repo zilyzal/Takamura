@@ -13,7 +13,7 @@ import com.takamura.domain.model.UserPrefs
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
-private val Context.takamuraPrefs: DataStore<Preferences> by preferencesDataStore("takamura_prefs")
+private val Context.takamuraPrefs: DataStore<Preferences> by preferencesDataStore("takamura_prefs_v2")
 
 class PreferencesRepository(private val context: Context) {
 
@@ -21,6 +21,8 @@ class PreferencesRepository(private val context: Context) {
         val AMOLED_BLACK = booleanPreferencesKey("amoled_black")
         val FLUID_SHADER = booleanPreferencesKey("fluid_shader")
         val WAVY_SEEKBAR = booleanPreferencesKey("wavy_seekbar")
+        val VINYL_MODE = booleanPreferencesKey("vinyl_mode_default")
+        val PITCH_LOCKED = booleanPreferencesKey("pitch_locked_speed")
         val AUDIO_OFFLOAD = booleanPreferencesKey("audio_offload")
         val MIN_DURATION_SEC = intPreferencesKey("min_duration_sec")
         val SORT_ORDER = stringPreferencesKey("sort_order")
@@ -32,11 +34,13 @@ class PreferencesRepository(private val context: Context) {
         }.getOrDefault(SortOrder.TITLE)
 
         UserPrefs(
-            amoledBlack = p[Keys.AMOLED_BLACK] ?: false,
+            amoledBlack = p[Keys.AMOLED_BLACK] ?: true,
             fluidShaderEnabled = p[Keys.FLUID_SHADER] ?: true,
             wavySeekbarEnabled = p[Keys.WAVY_SEEKBAR] ?: true,
+            vinylModeDefault = p[Keys.VINYL_MODE] ?: false,
+            pitchLockedSpeed = p[Keys.PITCH_LOCKED] ?: true,
             audioOffloadEnabled = p[Keys.AUDIO_OFFLOAD] ?: false,
-            minDurationSec = p[Keys.MIN_DURATION_SEC] ?: 30,
+            minDurationSec = p[Keys.MIN_DURATION_SEC] ?: 20,
             sortOrder = sort
         )
     }
@@ -51,6 +55,14 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun setWavySeekbar(enabled: Boolean) {
         context.takamuraPrefs.edit { it[Keys.WAVY_SEEKBAR] = enabled }
+    }
+
+    suspend fun setVinylModeDefault(enabled: Boolean) {
+        context.takamuraPrefs.edit { it[Keys.VINYL_MODE] = enabled }
+    }
+
+    suspend fun setPitchLockedSpeed(enabled: Boolean) {
+        context.takamuraPrefs.edit { it[Keys.PITCH_LOCKED] = enabled }
     }
 
     suspend fun setAudioOffload(enabled: Boolean) {

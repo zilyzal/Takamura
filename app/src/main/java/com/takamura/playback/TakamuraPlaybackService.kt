@@ -2,10 +2,12 @@ package com.takamura.playback
 
 import android.app.PendingIntent
 import android.content.Intent
+import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionParameters
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
@@ -15,8 +17,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
+@OptIn(UnstableApi::class)
 class TakamuraPlaybackService : MediaLibraryService() {
 
     private var player: ExoPlayer? = null
@@ -41,7 +46,9 @@ class TakamuraPlaybackService : MediaLibraryService() {
 
         exo.addListener(object : Player.Listener {
             override fun onAudioSessionIdChanged(audioSessionId: Int) {
-                fx.attachToSession(audioSessionId)
+                if (audioSessionId > 0) {
+                    fx.attachToSession(audioSessionId)
+                }
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -51,22 +58,34 @@ class TakamuraPlaybackService : MediaLibraryService() {
             }
         })
 
+        // Smart DSP <-> Hardware Offload handshake: automatically disable offload while DSP FX are active
         serviceScope.launch {
-            app.container.prefsRepo.prefs.collect { prefs ->
-                val offloadMode = if (prefs.audioOffloadEnabled) {
-                    TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_ENABLED
-                } else {
-                    TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_DISABLED
-                }
-                val offloadPrefs = TrackSelectionParameters.AudioOffloadPreferences.Builder()
-                    .setAudioOffloadMode(offloadMode)
-                    .setIsGaplessSupportRequired(true)
-                    .build()
-                exo.trackSelectionParameters = exo.trackSelectionParameters
-                    .buildUpon()
-                    .setAudioOffloadPreferences(offloadPrefs)
-                    .build()
+            combine(
+                app.container.prefsRepo.prefs,
+                fx.state
+            ) { prefs, eqState ->
+                prefs.audioOffloadEnabled && !eqState.enabled
             }
+                .distinctUntilChanged()
+                .collect { useOffload ->
+                    val offloadMode = if (useOffload) {
+                        TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_ENABLED
+                    } else {
+                        TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_DISABLED
+                    }
+                    val offloadPrefs = TrackSelectionParameters.AudioOffloadPreferences.Builder()
+                        .setAudioOffloadMode(offloadMode)
+                        .setIsGaplessSupportRequired(true)
+                        .build()
+                    exo.trackSelectionParameters = exo.trackSelectionParameters
+                        .buildUpon()
+                        .setAudioOffloadPreferences(offloadPrefs)
+                        .build()
+
+                    if (!useOffload && exo.audioSessionId > 0) {
+                        fx.attachToSession(exo.audioSessionId)
+                    }
+                }
         }
 
         val sessionActivityIntent = PendingIntent.getActivity(

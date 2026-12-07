@@ -13,13 +13,17 @@ import androidx.core.content.ContextCompat
 import com.takamura.domain.model.LyricLine
 import com.takamura.domain.model.Track
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.RandomAccessFile
 
 class MediaLibraryScanner(private val context: Context) {
 
@@ -29,30 +33,33 @@ class MediaLibraryScanner(private val context: Context) {
             Manifest.permission.READ_MEDIA_AUDIO
         ) == PackageManager.PERMISSION_GRANTED
 
-    fun observeRawTracks(refreshTrigger: Flow<Int>): Flow<List<Track>> = callbackFlow {
-        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
-            override fun onChange(selfChange: Boolean) {
-                trySend(Unit)
+    @OptIn(FlowPreview::class)
+    fun observeRawTracks(refreshTrigger: Flow<Int>): Flow<List<Track>> {
+        val observerFlow = callbackFlow {
+            val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+                override fun onChange(selfChange: Boolean) {
+                    trySend(Unit)
+                }
             }
-        }
-        runCatching {
-            context.contentResolver.registerContentObserver(
-                MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
-                true,
-                observer
-            )
-        }
-        trySend(Unit)
-        awaitClose {
-            runCatching { context.contentResolver.unregisterContentObserver(observer) }
-        }
-    }.let { mediaChange ->
-        flow {
-            kotlinx.coroutines.flow.merge(mediaChange, refreshTrigger).collect {
-                emit(withContext(Dispatchers.IO) { scanDeviceAudio() })
+            runCatching {
+                context.contentResolver.registerContentObserver(
+                    MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                    true,
+                    observer
+                )
             }
-        }
-    }.flowOn(Dispatchers.IO)
+            awaitClose {
+                runCatching { context.contentResolver.unregisterContentObserver(observer) }
+            }
+        }.debounce(450L)
+
+        return flow {
+            emit(scanDeviceAudio())
+            merge(observerFlow, refreshTrigger).collect {
+                emit(scanDeviceAudio())
+            }
+        }.flowOn(Dispatchers.IO)
+    }
 
     fun scanDeviceAudio(): List<Track> {
         if (!hasAudioPermission()) return emptyList()
@@ -77,92 +84,161 @@ class MediaLibraryScanner(private val context: Context) {
             MediaStore.Audio.Media.DATA
         )
 
-        val selection = "${MediaStore.Audio.Media.IS_MUSIC} != 0"
+        val selection = "${MediaStore.Audio.Media.IS_MUSIC} != 0 OR ${MediaStore.Audio.Media.DURATION} >= 15000"
         val sortOrder = "${MediaStore.Audio.Media.TITLE} COLLATE NOCASE ASC"
 
-        context.contentResolver.query(
-            MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
-            projection,
-            selection,
-            null,
-            sortOrder
-        )?.use { c ->
-            val idIdx = c.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
-            val titleIdx = c.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
-            val artistIdx = c.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
-            val albumIdx = c.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM)
-            val albumIdIdx = c.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM_ID)
-            val durIdx = c.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
-            val trackIdx = c.getColumnIndexOrThrow(MediaStore.Audio.Media.TRACK)
-            val yearIdx = c.getColumnIndexOrThrow(MediaStore.Audio.Media.YEAR)
-            val addedIdx = c.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_ADDED)
-            val bitrateIdx = c.getColumnIndexOrThrow(MediaStore.Audio.Media.BITRATE)
-            val mimeIdx = c.getColumnIndexOrThrow(MediaStore.Audio.Media.MIME_TYPE)
-            val sizeIdx = c.getColumnIndexOrThrow(MediaStore.Audio.Media.SIZE)
-            val relPathIdx = c.getColumnIndexOrThrow(MediaStore.Audio.Media.RELATIVE_PATH)
-            val dataIdx = c.getColumnIndexOrThrow(MediaStore.Audio.Media.DATA)
+        runCatching {
+            context.contentResolver.query(
+                MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                projection,
+                selection,
+                null,
+                sortOrder
+            )?.use { c ->
+                val idIdx = c.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
+                val titleIdx = c.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
+                val artistIdx = c.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
+                val albumIdx = c.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM)
+                val albumIdIdx = c.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM_ID)
+                val durIdx = c.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
+                val trackIdx = c.getColumnIndexOrThrow(MediaStore.Audio.Media.TRACK)
+                val yearIdx = c.getColumnIndexOrThrow(MediaStore.Audio.Media.YEAR)
+                val addedIdx = c.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_ADDED)
+                val bitrateIdx = c.getColumnIndexOrThrow(MediaStore.Audio.Media.BITRATE)
+                val mimeIdx = c.getColumnIndexOrThrow(MediaStore.Audio.Media.MIME_TYPE)
+                val sizeIdx = c.getColumnIndexOrThrow(MediaStore.Audio.Media.SIZE)
+                val relPathIdx = c.getColumnIndexOrThrow(MediaStore.Audio.Media.RELATIVE_PATH)
+                val dataIdx = c.getColumnIndexOrThrow(MediaStore.Audio.Media.DATA)
 
-            while (c.moveToNext()) {
-                val id = c.getLong(idIdx)
-                val dur = c.getLong(durIdx)
-                if (dur <= 0L) continue
+                while (c.moveToNext()) {
+                    val id = c.getLong(idIdx)
+                    val dur = c.getLong(durIdx)
+                    if (dur <= 0L) continue
 
-                val albumId = c.getLong(albumIdIdx)
-                val relPath = c.getString(relPathIdx)?.trimEnd('/') ?: "Music"
-                val folderName = relPath.substringAfterLast('/').ifBlank { "Internal Storage" }
-                val rawArtist = c.getString(artistIdx)?.takeIf { it.isNotBlank() && it != "<unknown>" }
-                    ?: "Unknown Artist"
-                val rawAlbum = c.getString(albumIdx)?.takeIf { it.isNotBlank() && it != "<unknown>" }
-                    ?: "Unknown Album"
-                val rawTitle = c.getString(titleIdx)?.takeIf { it.isNotBlank() } ?: "Untitled Track"
-                val bitrateRaw = c.getInt(bitrateIdx)
-                val bitrateKbps = if (bitrateRaw > 1000) bitrateRaw / 1000 else bitrateRaw
+                    val filePath = c.getString(dataIdx).orEmpty()
+                    // Skip ringtones/notifications/call recordings if IS_MUSIC wasn't filtered strictly
+                    val relPath = c.getString(relPathIdx)?.trimEnd('/') ?: "Music"
+                    if (relPath.contains("Ringtones", ignoreCase = true) ||
+                        relPath.contains("Notifications", ignoreCase = true) ||
+                        relPath.contains("Alarms", ignoreCase = true)
+                    ) continue
 
-                tracks.add(
-                    Track(
-                        id = id,
-                        contentUri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id),
-                        artworkUri = ContentUris.withAppendedId(albumArtBaseUri, albumId),
-                        title = rawTitle,
-                        artist = rawArtist,
-                        album = rawAlbum,
-                        albumId = albumId,
-                        durationMs = dur,
-                        trackNumber = c.getInt(trackIdx) % 1000,
-                        year = c.getInt(yearIdx),
-                        dateAddedSec = c.getLong(addedIdx),
-                        bitrateKbps = bitrateKbps,
-                        mimeType = c.getString(mimeIdx) ?: "audio/mpeg",
-                        sizeBytes = c.getLong(sizeIdx),
-                        folderName = folderName,
-                        folderPath = relPath,
-                        filePath = c.getString(dataIdx).orEmpty()
+                    val albumId = c.getLong(albumIdIdx)
+                    val folderName = relPath.substringAfterLast('/').ifBlank { "Internal Storage" }
+                    val rawArtist = c.getString(artistIdx)
+                        ?.takeIf { it.isNotBlank() && it != "<unknown>" }
+                        ?: "Unknown Artist"
+                    val rawAlbum = c.getString(albumIdx)
+                        ?.takeIf { it.isNotBlank() && it != "<unknown>" }
+                        ?: folderName
+                    val fallbackName = filePath.substringAfterLast('/').substringBeforeLast('.').ifBlank { "Untitled Track" }
+                    val rawTitle = c.getString(titleIdx)?.takeIf { it.isNotBlank() } ?: fallbackName
+                    val bitrateRaw = c.getInt(bitrateIdx)
+                    val bitrateKbps = if (bitrateRaw > 1000) bitrateRaw / 1000 else bitrateRaw
+
+                    tracks.add(
+                        Track(
+                            id = id,
+                            contentUri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id),
+                            artworkUri = ContentUris.withAppendedId(albumArtBaseUri, albumId),
+                            title = rawTitle,
+                            artist = rawArtist,
+                            album = rawAlbum,
+                            albumId = albumId,
+                            durationMs = dur,
+                            trackNumber = c.getInt(trackIdx) % 1000,
+                            year = c.getInt(yearIdx),
+                            dateAddedSec = c.getLong(addedIdx),
+                            bitrateKbps = bitrateKbps,
+                            mimeType = c.getString(mimeIdx) ?: "audio/mpeg",
+                            sizeBytes = c.getLong(sizeIdx),
+                            folderName = folderName,
+                            folderPath = relPath,
+                            filePath = filePath
+                        )
                     )
-                )
+                }
             }
         }
         return tracks
     }
 
     suspend fun loadLyricsForTrack(track: Track): Pair<List<LyricLine>, Boolean> = withContext(Dispatchers.IO) {
-        if (track.filePath.isBlank()) return@withContext emptyList<LyricLine>() to false
+        // 1. Check sidecar .lrc / .txt files next to the audio file
+        if (track.filePath.isNotBlank()) {
+            val audioFile = File(track.filePath)
+            val baseName = audioFile.nameWithoutExtension
+            val parent = audioFile.parentFile
+            if (parent != null && parent.exists()) {
+                val candidates = listOf(
+                    File(parent, "$baseName.lrc"),
+                    File(parent, "${track.title}.lrc"),
+                    File(parent, "${track.artist} - ${track.title}.lrc"),
+                    File(parent, "$baseName.txt")
+                )
+                val lrcFile = candidates.firstOrNull { it.exists() && it.canRead() }
+                if (lrcFile != null) {
+                    val rawText = runCatching { lrcFile.readText(Charsets.UTF_8) }.getOrNull()
+                    if (!rawText.isNullOrBlank()) {
+                        val parsed = parseLrc(rawText)
+                        if (parsed.first.isNotEmpty()) return@withContext parsed
+                    }
+                }
+            }
 
-        val audioFile = File(track.filePath)
-        val baseName = audioFile.nameWithoutExtension
-        val parent = audioFile.parentFile ?: return@withContext emptyList<LyricLine>() to false
+            // 2. Scan embedded metadata header (ID3 USLT/SYLT, FLAC Vorbis LYRICS=, M4A ©lyr)
+            extractEmbeddedLrcBlock(audioFile)?.let { embedded ->
+                val parsed = parseLrc(embedded)
+                if (parsed.first.isNotEmpty()) return@withContext parsed
+            }
+        }
 
-        val candidates = listOf(
-            File(parent, "$baseName.lrc"),
-            File(parent, "${track.title}.lrc"),
-            File(parent, "$baseName.txt")
-        )
-        val lrcFile = candidates.firstOrNull { it.exists() && it.canRead() }
-            ?: return@withContext emptyList<LyricLine>() to false
+        // 3. Fallback stream scan via ContentResolver if direct filePath wasn't readable
+        val streamLrc = runCatching {
+            context.contentResolver.openInputStream(track.contentUri)?.use { stream ->
+                val buf = ByteArray(256 * 1024)
+                var total = 0
+                while (total < buf.size) {
+                    val r = stream.read(buf, total, buf.size - total)
+                    if (r <= 0) break
+                    total += r
+                }
+                if (total > 0) extractLrcTimestampsFromBytes(buf, total) else null
+            }
+        }.getOrNull()
 
-        val rawText = runCatching { lrcFile.readText(Charsets.UTF_8) }.getOrNull()
-            ?: return@withContext emptyList<LyricLine>() to false
+        if (!streamLrc.isNullOrBlank()) {
+            val parsed = parseLrc(streamLrc)
+            if (parsed.first.isNotEmpty()) return@withContext parsed
+        }
 
-        parseLrc(rawText)
+        emptyList<LyricLine>() to false
+    }
+
+    private fun extractEmbeddedLrcBlock(file: File): String? {
+        if (!file.exists() || !file.canRead()) return null
+        return runCatching {
+            RandomAccessFile(file, "r").use { raf ->
+                val readLen = minOf(raf.length(), 384 * 1024L).toInt()
+                if (readLen <= 64) return@use null
+                val header = ByteArray(readLen)
+                raf.readFully(header)
+                extractLrcTimestampsFromBytes(header, readLen)
+            }
+        }.getOrNull()
+    }
+
+    private fun extractLrcTimestampsFromBytes(bytes: ByteArray, length: Int): String? {
+        // Look for UTF-8 or UTF-16 LRC timestamp blocks like [00:12.34] embedded inside audio tags
+        val utf8 = String(bytes, 0, length, Charsets.UTF_8)
+        val matchIdx = LRC_TAG_REGEX.find(utf8)?.range?.first
+        if (matchIdx != null) {
+            val slice = utf8.substring(matchIdx, minOf(utf8.length, matchIdx + 16_384))
+                .takeWhile { it != '\u0000' }
+            val lines = slice.lines().filter { LRC_TAG_REGEX.containsMatchIn(it) }
+            if (lines.size >= 3) return lines.joinToString("\n")
+        }
+        return null
     }
 
     companion object {
@@ -173,7 +249,7 @@ class MediaLibraryScanner(private val context: Context) {
             val plain = ArrayList<LyricLine>()
 
             raw.lineSequence().forEach { rawLine ->
-                val trimmed = rawLine.trim()
+                val trimmed = rawLine.trim().trim('\u0000')
                 if (trimmed.isEmpty()) return@forEach
 
                 val matches = LRC_TAG_REGEX.findAll(trimmed).toList()

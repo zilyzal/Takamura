@@ -10,7 +10,8 @@ import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.takamura.data.repository.MusicRepository
-import com.takamura.domain.model.PlaybackUiState
+import com.takamura.domain.model.PlaybackMetaState
+import com.takamura.domain.model.PlaybackProgressState
 import com.takamura.domain.model.RepeatModeUi
 import com.takamura.domain.model.Track
 import kotlinx.coroutines.CoroutineScope
@@ -25,6 +26,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlin.random.Random
 
 class PlaybackController(
     private val context: Context,
@@ -32,20 +34,26 @@ class PlaybackController(
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var controller: MediaController? = null
+    private var connecting = false
+    private var pendingCommand: ((MediaController) -> Unit)? = null
+
     private var positionJob: Job? = null
     private var sleepTimerJob: Job? = null
 
     private var trackLookup: Map<Long, Track> = emptyMap()
     private var currentQueueTracks: List<Track> = emptyList()
     private var lastRecordedTrackId: Long = -1L
+    private var pitchLocked: Boolean = true
 
-    private val _state = MutableStateFlow(PlaybackUiState())
-    val state: StateFlow<PlaybackUiState> = _state.asStateFlow()
+    private val _metaState = MutableStateFlow(PlaybackMetaState())
+    val metaState: StateFlow<PlaybackMetaState> = _metaState.asStateFlow()
+
+    private val _progressState = MutableStateFlow(PlaybackProgressState())
+    val progressState: StateFlow<PlaybackProgressState> = _progressState.asStateFlow()
 
     fun updateTrackCatalog(tracks: List<Track>) {
         trackLookup = tracks.associateBy { it.id }
-        // Keep current track & queue favorite flags synchronized
-        _state.update { st ->
+        _metaState.update { st ->
             val updatedCurrent = st.currentTrack?.let { cur -> trackLookup[cur.id] ?: cur }
             val updatedQueue = st.queue.map { q -> trackLookup[q.id] ?: q }
             st.copy(currentTrack = updatedCurrent, queue = updatedQueue)
@@ -53,7 +61,8 @@ class PlaybackController(
     }
 
     fun connect() {
-        if (controller != null) return
+        if (controller != null || connecting) return
+        connecting = true
         scope.launch {
             runCatching {
                 val token = SessionToken(
@@ -63,9 +72,24 @@ class PlaybackController(
                 val mc = MediaController.Builder(context, token).buildAsync().await()
                 controller = mc
                 mc.addListener(playerListener)
+                pendingCommand?.let { cmd ->
+                    pendingCommand = null
+                    cmd(mc)
+                }
                 syncFromPlayer(mc)
                 startPositionTicker()
             }
+            connecting = false
+        }
+    }
+
+    private fun withController(block: (MediaController) -> Unit) {
+        val mc = controller
+        if (mc != null) {
+            block(mc)
+        } else {
+            pendingCommand = block
+            connect()
         }
     }
 
@@ -76,9 +100,9 @@ class PlaybackController(
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             val mc = controller ?: return
-            if (_state.value.sleepAfterCurrentTrack && reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
+            if (_metaState.value.sleepAfterCurrentTrack && reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
                 mc.pause()
-                _state.update { it.copy(sleepAfterCurrentTrack = false) }
+                _metaState.update { it.copy(sleepAfterCurrentTrack = false) }
             }
             syncFromPlayer(mc)
             val currentId = mediaItem?.mediaId?.toLongOrNull()
@@ -102,178 +126,214 @@ class PlaybackController(
         }
 
         override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
-            _state.update { it.copy(playbackSpeed = playbackParameters.speed) }
+            _metaState.update { it.copy(playbackSpeed = playbackParameters.speed) }
         }
     }
 
     fun playQueue(tracks: List<Track>, startIndex: Int, shuffle: Boolean = false) {
         if (tracks.isEmpty()) return
-        val mc = controller ?: return
-        val safeIdx = startIndex.coerceIn(0, tracks.lastIndex)
-        currentQueueTracks = tracks
-        val mediaItems = tracks.map { it.toMediaItem() }
+        withController { mc ->
+            // Non-destructive shuffle: preserve natural track order in queue so disabling shuffle restores order!
+            val safeIdx = if (shuffle && tracks.size > 1) {
+                startIndex.takeIf { it in tracks.indices } ?: Random.nextInt(tracks.size)
+            } else {
+                startIndex.coerceIn(0, tracks.lastIndex)
+            }
+            currentQueueTracks = tracks
+            val mediaItems = tracks.map { it.toMediaItem() }
 
-        mc.shuffleModeEnabled = shuffle
-        mc.setMediaItems(mediaItems, safeIdx, 0L)
-        mc.prepare()
-        mc.play()
+            mc.volume = 1f
+            mc.shuffleModeEnabled = shuffle
+            mc.setMediaItems(mediaItems, safeIdx, 0L)
+            mc.prepare()
+            mc.play()
 
-        val selected = tracks[safeIdx]
-        lastRecordedTrackId = selected.id
-        scope.launch { repository.recordPlay(selected.id) }
-        loadLyricsForCurrent(selected.id)
-        syncFromPlayer(mc)
+            val selected = tracks[safeIdx]
+            lastRecordedTrackId = selected.id
+            scope.launch { repository.recordPlay(selected.id) }
+            loadLyricsForCurrent(selected.id)
+            syncFromPlayer(mc)
+        }
     }
 
     fun playSingleUri(uri: Uri) {
-        val mc = controller ?: return
-        val item = MediaItem.fromUri(uri)
-        mc.setMediaItem(item)
-        mc.prepare()
-        mc.play()
-        syncFromPlayer(mc)
+        withController { mc ->
+            val item = MediaItem.fromUri(uri)
+            mc.volume = 1f
+            mc.setMediaItem(item)
+            mc.prepare()
+            mc.play()
+            syncFromPlayer(mc)
+        }
     }
 
     fun playNext(track: Track) {
-        val mc = controller ?: return
-        if (mc.mediaItemCount == 0) {
-            playQueue(listOf(track), 0)
-            return
+        withController { mc ->
+            if (mc.mediaItemCount == 0) {
+                playQueue(listOf(track), 0)
+                return@withController
+            }
+            val insertIdx = (mc.currentMediaItemIndex + 1).coerceAtMost(mc.mediaItemCount)
+            val mutable = currentQueueTracks.toMutableList()
+            if (insertIdx <= mutable.size) mutable.add(insertIdx, track) else mutable.add(track)
+            currentQueueTracks = mutable
+            mc.addMediaItem(insertIdx, track.toMediaItem())
+            syncFromPlayer(mc)
         }
-        val insertIdx = (mc.currentMediaItemIndex + 1).coerceAtMost(mc.mediaItemCount)
-        val mutable = currentQueueTracks.toMutableList()
-        if (insertIdx <= mutable.size) mutable.add(insertIdx, track) else mutable.add(track)
-        currentQueueTracks = mutable
-        mc.addMediaItem(insertIdx, track.toMediaItem())
-        syncFromPlayer(mc)
     }
 
     fun addToQueue(track: Track) {
-        val mc = controller ?: return
-        if (mc.mediaItemCount == 0) {
-            playQueue(listOf(track), 0)
-            return
+        withController { mc ->
+            if (mc.mediaItemCount == 0) {
+                playQueue(listOf(track), 0)
+                return@withController
+            }
+            currentQueueTracks = currentQueueTracks + track
+            mc.addMediaItem(track.toMediaItem())
+            syncFromPlayer(mc)
         }
-        currentQueueTracks = currentQueueTracks + track
-        mc.addMediaItem(track.toMediaItem())
-        syncFromPlayer(mc)
     }
 
     fun jumpToQueueIndex(index: Int) {
-        val mc = controller ?: return
-        if (index in 0 until mc.mediaItemCount) {
-            mc.seekTo(index, 0L)
-            mc.play()
-            syncFromPlayer(mc)
+        withController { mc ->
+            if (index in 0 until mc.mediaItemCount) {
+                mc.seekTo(index, 0L)
+                mc.play()
+                syncFromPlayer(mc)
+            }
         }
     }
 
     fun removeFromQueue(index: Int) {
-        val mc = controller ?: return
-        if (index in 0 until mc.mediaItemCount) {
-            val mutable = currentQueueTracks.toMutableList()
-            if (index in mutable.indices) mutable.removeAt(index)
-            currentQueueTracks = mutable
-            mc.removeMediaItem(index)
-            syncFromPlayer(mc)
+        withController { mc ->
+            if (index in 0 until mc.mediaItemCount) {
+                val mutable = currentQueueTracks.toMutableList()
+                if (index in mutable.indices) mutable.removeAt(index)
+                currentQueueTracks = mutable
+                mc.removeMediaItem(index)
+                syncFromPlayer(mc)
+            }
         }
     }
 
     fun togglePlayPause() {
-        val mc = controller ?: return
-        if (mc.isPlaying) {
-            mc.pause()
-        } else {
-            if (mc.playbackState == Player.STATE_ENDED && mc.mediaItemCount > 0) {
+        withController { mc ->
+            mc.volume = 1f
+            if (mc.isPlaying) {
+                mc.pause()
+            } else {
+                if (mc.playbackState == Player.STATE_ENDED && mc.mediaItemCount > 0) {
+                    mc.seekTo(0, 0L)
+                }
+                mc.play()
+            }
+            syncFromPlayer(mc)
+        }
+    }
+
+    fun skipNext() {
+        withController { mc ->
+            if (mc.hasNextMediaItem()) {
+                mc.seekToNextMediaItem()
+            } else if (mc.mediaItemCount > 0) {
                 mc.seekTo(0, 0L)
             }
             mc.play()
         }
-        syncFromPlayer(mc)
-    }
-
-    fun skipNext() {
-        val mc = controller ?: return
-        if (mc.hasNextMediaItem()) {
-            mc.seekToNextMediaItem()
-        } else if (mc.mediaItemCount > 0) {
-            mc.seekTo(0, 0L)
-        }
-        mc.play()
     }
 
     fun skipPrevious() {
-        val mc = controller ?: return
-        if (mc.currentPosition > 3500L) {
-            mc.seekTo(0L)
-        } else if (mc.hasPreviousMediaItem()) {
-            mc.seekToPreviousMediaItem()
-        } else {
-            mc.seekTo(0L)
+        withController { mc ->
+            if (mc.currentPosition > 3500L) {
+                mc.seekTo(0L)
+            } else if (mc.hasPreviousMediaItem()) {
+                mc.seekToPreviousMediaItem()
+            } else {
+                mc.seekTo(0L)
+            }
+            mc.play()
         }
     }
 
     fun seekTo(positionMs: Long) {
         val mc = controller ?: return
-        val clamped = positionMs.coerceIn(0L, mc.duration.coerceAtLeast(0L))
+        val maxDur = mc.duration.takeIf { it > 0L } ?: _progressState.value.durationMs
+        val clamped = positionMs.coerceIn(0L, maxDur.coerceAtLeast(0L))
         mc.seekTo(clamped)
-        _state.update { it.copy(positionMs = clamped) }
+        _progressState.update { it.copy(positionMs = clamped) }
     }
 
     fun toggleShuffle() {
-        val mc = controller ?: return
-        mc.shuffleModeEnabled = !mc.shuffleModeEnabled
-        syncFromPlayer(mc)
+        withController { mc ->
+            mc.shuffleModeEnabled = !mc.shuffleModeEnabled
+            syncFromPlayer(mc)
+        }
     }
 
     fun cycleRepeatMode() {
-        val mc = controller ?: return
-        mc.repeatMode = when (mc.repeatMode) {
-            Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
-            Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
-            else -> Player.REPEAT_MODE_OFF
+        withController { mc ->
+            mc.repeatMode = when (mc.repeatMode) {
+                Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+                Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+                else -> Player.REPEAT_MODE_OFF
+            }
+            syncFromPlayer(mc)
         }
-        syncFromPlayer(mc)
     }
 
-    fun setPlaybackSpeed(speed: Float) {
-        val mc = controller ?: return
+    fun setPlaybackSpeed(speed: Float, lockPitch: Boolean = pitchLocked) {
+        pitchLocked = lockPitch
         val clamped = speed.coerceIn(0.5f, 2.0f)
-        mc.setPlaybackParameters(PlaybackParameters(clamped, 1.0f))
-        _state.update { it.copy(playbackSpeed = clamped) }
+        val pitch = if (lockPitch) 1.0f else clamped
+        _metaState.update { it.copy(playbackSpeed = clamped, pitchLocked = lockPitch) }
+        controller?.setPlaybackParameters(PlaybackParameters(clamped, pitch))
+    }
+
+    fun setPitchLocked(lockPitch: Boolean) {
+        setPlaybackSpeed(_metaState.value.playbackSpeed, lockPitch)
     }
 
     fun setSleepTimerMinutes(minutes: Int) {
         sleepTimerJob?.cancel()
+        controller?.volume = 1f
         if (minutes <= 0) {
-            _state.update { it.copy(sleepTimerRemainingMs = 0L, sleepAfterCurrentTrack = false) }
+            _metaState.update { it.copy(sleepTimerRemainingMs = 0L, sleepAfterCurrentTrack = false) }
             return
         }
         val endTime = System.currentTimeMillis() + minutes * 60_000L
-        _state.update { it.copy(sleepAfterCurrentTrack = false, sleepTimerRemainingMs = minutes * 60_000L) }
+        _metaState.update { it.copy(sleepAfterCurrentTrack = false, sleepTimerRemainingMs = minutes * 60_000L) }
         sleepTimerJob = scope.launch {
             while (isActive) {
                 val rem = (endTime - System.currentTimeMillis()).coerceAtLeast(0L)
-                _state.update { it.copy(sleepTimerRemainingMs = rem) }
+                _metaState.update { it.copy(sleepTimerRemainingMs = rem) }
+                // Gentle 4-second analog volume fade-out right before sleep
+                if (rem in 1L..4000L) {
+                    controller?.volume = (rem / 4000f).coerceIn(0.05f, 1f)
+                }
                 if (rem <= 0L) {
                     controller?.pause()
+                    controller?.volume = 1f
                     break
                 }
-                delay(1000L)
+                delay(500L)
             }
         }
     }
 
     fun setSleepAfterCurrentTrack() {
         sleepTimerJob?.cancel()
-        _state.update { it.copy(sleepTimerRemainingMs = 0L, sleepAfterCurrentTrack = true) }
+        controller?.volume = 1f
+        _metaState.update { it.copy(sleepTimerRemainingMs = 0L, sleepAfterCurrentTrack = true) }
     }
 
     private fun loadLyricsForCurrent(trackId: Long) {
         val track = trackLookup[trackId] ?: currentQueueTracks.firstOrNull { it.id == trackId } ?: return
+        _metaState.update { it.copy(lyrics = emptyList(), isSyncedLyrics = false) }
         scope.launch {
             val (lines, synced) = repository.loadLyrics(track)
-            _state.update { it.copy(lyrics = lines, isSyncedLyrics = synced) }
+            if (_metaState.value.currentTrack?.id == trackId) {
+                _metaState.update { it.copy(lyrics = lines, isSyncedLyrics = synced) }
+            }
         }
     }
 
@@ -284,11 +344,14 @@ class PlaybackController(
                 val mc = controller
                 if (mc != null && mc.isPlaying) {
                     val pos = mc.currentPosition.coerceAtLeast(0L)
-                    val dur = mc.duration.coerceAtLeast(0L)
-                    _state.update { it.copy(positionMs = pos, durationMs = if (dur > 0L) dur else it.durationMs) }
-                    delay(120L) // Smooth scrubber & synced lyrics without wasting CPU
+                    val dur = mc.duration.takeIf { it > 0L } ?: _progressState.value.durationMs
+                    _progressState.update {
+                        if (it.positionMs == pos && it.durationMs == dur) it
+                        else PlaybackProgressState(positionMs = pos, durationMs = dur)
+                    }
+                    delay(75L)
                 } else {
-                    delay(350L)
+                    delay(300L)
                 }
             }
         }
@@ -309,6 +372,32 @@ class PlaybackController(
 
         val currentTrack = currentId?.let { trackLookup[it] }
             ?: resolvedQueue.getOrNull(currentIdx)
+            ?: mc.currentMediaItem?.let { item ->
+                // External URI playback fallback
+                val uri = item.localConfiguration?.uri
+                if (uri != null) {
+                    Track(
+                        id = -1L,
+                        contentUri = uri,
+                        artworkUri = Uri.EMPTY,
+                        title = item.mediaMetadata.title?.toString()
+                            ?: uri.lastPathSegment?.substringBeforeLast('.') ?: "External Audio",
+                        artist = item.mediaMetadata.artist?.toString() ?: "Local File",
+                        album = item.mediaMetadata.albumTitle?.toString() ?: "External",
+                        albumId = -1L,
+                        durationMs = mc.duration.coerceAtLeast(0L),
+                        trackNumber = 1,
+                        year = 0,
+                        dateAddedSec = 0L,
+                        bitrateKbps = 0,
+                        mimeType = "audio/*",
+                        sizeBytes = 0L,
+                        folderName = "External",
+                        folderPath = "",
+                        filePath = ""
+                    )
+                } else null
+            }
 
         val repeatUi = when (mc.repeatMode) {
             Player.REPEAT_MODE_ALL -> RepeatModeUi.ALL
@@ -317,17 +406,21 @@ class PlaybackController(
         }
 
         val dur = mc.duration.takeIf { it > 0L } ?: currentTrack?.durationMs ?: 0L
+        val pos = mc.currentPosition.coerceAtLeast(0L)
 
-        _state.update {
+        _progressState.update {
+            PlaybackProgressState(positionMs = pos, durationMs = dur)
+        }
+
+        _metaState.update {
             it.copy(
                 currentTrack = currentTrack,
                 queue = resolvedQueue,
                 currentIndex = currentIdx,
                 isPlaying = mc.isPlaying,
-                positionMs = mc.currentPosition.coerceAtLeast(0L),
-                durationMs = dur,
                 shuffleEnabled = mc.shuffleModeEnabled,
-                repeatMode = repeatUi
+                repeatMode = repeatUi,
+                pitchLocked = pitchLocked
             )
         }
     }

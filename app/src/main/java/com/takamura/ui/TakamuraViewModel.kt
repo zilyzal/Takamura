@@ -6,28 +6,35 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.takamura.AppContainer
+import com.takamura.data.artwork.ArtworkEngine
 import com.takamura.domain.model.Album
 import com.takamura.domain.model.Artist
 import com.takamura.domain.model.ArtworkPalette
 import com.takamura.domain.model.EqualizerState
 import com.takamura.domain.model.MusicFolder
-import com.takamura.domain.model.PlaybackUiState
+import com.takamura.domain.model.PlaybackMetaState
+import com.takamura.domain.model.PlaybackProgressState
 import com.takamura.domain.model.Playlist
 import com.takamura.domain.model.SortOrder
 import com.takamura.domain.model.Track
 import com.takamura.domain.model.UserPrefs
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlin.random.Random
 
 @Immutable
-data class TakamuraUiState(
+data class LibraryUiState(
     val allTracks: List<Track> = emptyList(),
     val filteredTracks: List<Track> = emptyList(),
+    val forYouPicks: List<Track> = emptyList(),
     val favorites: List<Track> = emptyList(),
     val recentlyPlayed: List<Track> = emptyList(),
     val mostPlayed: List<Track> = emptyList(),
@@ -35,76 +42,80 @@ data class TakamuraUiState(
     val artists: List<Artist> = emptyList(),
     val folders: List<MusicFolder> = emptyList(),
     val playlists: List<Playlist> = emptyList(),
-    val playback: PlaybackUiState = PlaybackUiState(),
-    val equalizer: EqualizerState = EqualizerState(),
-    val palette: ArtworkPalette = ArtworkPalette(),
-    val prefs: UserPrefs = UserPrefs(),
     val searchQuery: String = "",
+    val sortOrder: SortOrder = SortOrder.TITLE,
     val hasAudioPermission: Boolean = false
 )
 
 class TakamuraViewModel(private val container: AppContainer) : ViewModel() {
 
+    val artworkEngine: ArtworkEngine = container.artworkEngine
     private val repo = container.musicRepository
     private val playback = container.playbackController
     private val fx = container.audioEffectsController
 
+    private val sessionSeed = Random.nextInt(1, 100_000)
     private val searchQuery = MutableStateFlow("")
-    private val paletteFlow = MutableStateFlow(ArtworkPalette())
     private val permissionFlow = MutableStateFlow(repo.hasAudioPermission())
+    private val _paletteState = MutableStateFlow(ArtworkPalette())
+
+    val paletteState: StateFlow<ArtworkPalette> = _paletteState.asStateFlow()
+    val playbackState: StateFlow<PlaybackMetaState> = playback.metaState
+    val progressState: StateFlow<PlaybackProgressState> = playback.progressState
+    val equalizerState: StateFlow<EqualizerState> = fx.state
+    val prefsState: StateFlow<UserPrefs> = repo.prefsRepo.prefs.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.Eagerly,
+        initialValue = UserPrefs()
+    )
 
     init {
         playback.connect()
 
-        // Keep PlaybackController catalog synced with Room & MediaStore
         viewModelScope.launch {
             repo.tracksFlow.collect { tracks ->
                 playback.updateTrackCatalog(tracks)
             }
         }
 
-        // Extract dynamic colors whenever the active track's album changes
         viewModelScope.launch {
-            playback.state
-                .distinctUntilChangedBy { it.currentTrack?.albumId }
+            repo.prefsRepo.prefs
+                .distinctUntilChangedBy { it.pitchLockedSpeed }
+                .collect { prefs ->
+                    playback.setPitchLocked(prefs.pitchLockedSpeed)
+                }
+        }
+
+        // Extract 4-point OLED dynamic palette asynchronously whenever active track changes
+        viewModelScope.launch {
+            playback.metaState
+                .distinctUntilChangedBy { "${it.currentTrack?.albumId}_${it.currentTrack?.id}" }
                 .collect { st ->
                     val track = st.currentTrack
-                    if (track != null) {
-                        paletteFlow.value = repo.extractPalette(track.albumId, track.artworkUri)
+                    if (track != null && track.id >= 0L) {
+                        _paletteState.value = repo.extractPalette(track)
                     } else {
-                        paletteFlow.value = ArtworkPalette()
+                        _paletteState.value = ArtworkPalette()
                     }
                 }
         }
     }
 
-    val uiState: StateFlow<TakamuraUiState> = combine(
+    // Completely isolated from 75ms playback clock ticks -> zero recomposition storm!
+    val libraryState: StateFlow<LibraryUiState> = combine(
         repo.tracksFlow,
         repo.playlistsFlow,
-        playback.state,
-        fx.state,
-        paletteFlow,
         repo.prefsRepo.prefs,
         searchQuery,
         permissionFlow
-    ) { values ->
-        @Suppress("UNCHECKED_CAST")
-        val tracks = values[0] as List<Track>
-        @Suppress("UNCHECKED_CAST")
-        val playlists = values[1] as List<Playlist>
-        val playState = values[2] as PlaybackUiState
-        val eqState = values[3] as EqualizerState
-        val palette = values[4] as ArtworkPalette
-        val prefs = values[5] as UserPrefs
-        val query = values[6] as String
-        val hasPerm = values[7] as Boolean
-
+    ) { tracks, playlists, prefs, query, hasPerm ->
         val sorted = when (prefs.sortOrder) {
             SortOrder.TITLE -> tracks.sortedBy { it.title.lowercase() }
             SortOrder.ARTIST -> tracks.sortedWith(compareBy({ it.artist.lowercase() }, { it.title.lowercase() }))
+            SortOrder.ALBUM -> tracks.sortedWith(compareBy({ it.album.lowercase() }, { it.trackNumber }, { it.title.lowercase() }))
             SortOrder.RECENTLY_ADDED -> tracks.sortedByDescending { it.dateAddedSec }
             SortOrder.DURATION -> tracks.sortedByDescending { it.durationMs }
-            SortOrder.MOST_PLAYED -> tracks.sortedByDescending { it.playCount }
+            SortOrder.MOST_PLAYED -> tracks.sortedWith(compareByDescending<Track> { it.playCount }.thenBy { it.title.lowercase() })
         }
 
         val filtered = if (query.isBlank()) {
@@ -115,21 +126,28 @@ class TakamuraViewModel(private val container: AppContainer) : ViewModel() {
                 it.title.lowercase().contains(q) ||
                     it.artist.lowercase().contains(q) ||
                     it.album.lowercase().contains(q) ||
-                    it.folderName.lowercase().contains(q)
+                    it.folderName.lowercase().contains(q) ||
+                    it.codecLabel.lowercase().contains(q)
             }
         }
+
+        // Deterministic session shuffle so For-You cards never jump around mid-session!
+        val forYou = tracks
+            .sortedBy { ((it.id xor sessionSeed.toLong()) * 2654435761L).toInt() }
+            .take(12)
 
         val favorites = tracks.filter { it.isFavorite }
         val recentlyPlayed = tracks.filter { it.lastPlayedMs > 0L }
             .sortedByDescending { it.lastPlayedMs }
-            .take(15)
+            .take(16)
         val mostPlayed = tracks.filter { it.playCount > 0 }
             .sortedByDescending { it.playCount }
-            .take(12)
+            .take(10)
 
-        TakamuraUiState(
+        LibraryUiState(
             allTracks = tracks,
             filteredTracks = filtered,
+            forYouPicks = forYou,
             favorites = favorites,
             recentlyPlayed = recentlyPlayed,
             mostPlayed = mostPlayed,
@@ -137,20 +155,28 @@ class TakamuraViewModel(private val container: AppContainer) : ViewModel() {
             artists = repo.deriveArtists(tracks),
             folders = repo.deriveFolders(tracks),
             playlists = playlists,
-            playback = playState,
-            equalizer = eqState,
-            palette = palette,
-            prefs = prefs,
             searchQuery = query,
+            sortOrder = prefs.sortOrder,
             hasAudioPermission = hasPerm
         )
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = TakamuraUiState(hasAudioPermission = repo.hasAudioPermission())
-    )
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = LibraryUiState(hasAudioPermission = repo.hasAudioPermission())
+        )
 
-    fun refreshPermissionAndRescan() {
+    fun checkPermissionOnResume() {
+        val wasGranted = permissionFlow.value
+        val nowGranted = repo.hasAudioPermission()
+        if (nowGranted != wasGranted) {
+            permissionFlow.value = nowGranted
+            if (nowGranted) repo.triggerRescan()
+        }
+    }
+
+    fun manualRescan() {
         val granted = repo.hasAudioPermission()
         permissionFlow.value = granted
         if (granted) repo.triggerRescan()
@@ -169,10 +195,9 @@ class TakamuraViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     fun shuffleAll() {
-        val all = uiState.value.allTracks
+        val all = libraryState.value.allTracks
         if (all.isNotEmpty()) {
-            val shuffled = all.shuffled()
-            playback.playQueue(shuffled, 0, shuffle = true)
+            playback.playQueue(all, Random.nextInt(all.size), shuffle = true)
         }
     }
 
@@ -184,14 +209,16 @@ class TakamuraViewModel(private val container: AppContainer) : ViewModel() {
     fun togglePlayPause() = playback.togglePlayPause()
     fun skipNext() = playback.skipNext()
     fun skipPrevious() = playback.skipPrevious()
+
     fun seekToFraction(fraction: Float) {
-        val dur = uiState.value.playback.durationMs
-        if (dur > 0L) playback.seekTo((dur * fraction).toLong())
+        val dur = progressState.value.durationMs
+        if (dur > 0L) playback.seekTo((dur * fraction.coerceIn(0f, 1f)).toLong())
     }
+
     fun seekToMs(ms: Long) = playback.seekTo(ms)
     fun toggleShuffle() = playback.toggleShuffle()
     fun cycleRepeatMode() = playback.cycleRepeatMode()
-    fun setPlaybackSpeed(speed: Float) = playback.setPlaybackSpeed(speed)
+    fun setPlaybackSpeed(speed: Float) = playback.setPlaybackSpeed(speed, prefsState.value.pitchLockedSpeed)
     fun setSleepTimerMinutes(min: Int) = playback.setSleepTimerMinutes(min)
     fun setSleepAfterCurrentTrack() = playback.setSleepAfterCurrentTrack()
 
@@ -215,16 +242,19 @@ class TakamuraViewModel(private val container: AppContainer) : ViewModel() {
         repo.removeTrackFromPlaylist(playlistId, trackId)
     }
 
-    // Equalizer & DSP
+    // Sound Studio & DSP
     fun setEqEnabled(enabled: Boolean) = fx.setEnabled(enabled)
     fun applyEqPreset(index: Int) = fx.applyPreset(index)
     fun setEqBandLevel(bandIdx: Int, levelMb: Int) = fx.setBandLevel(bandIdx, levelMb)
     fun setBassBoost(strength: Int) = fx.setBassBoost(strength)
+    fun setLoudnessGain(gainMb: Int) = fx.setLoudnessGain(gainMb)
 
-    // Settings
+    // Preferences
     fun setAmoledBlack(enabled: Boolean) = viewModelScope.launch { repo.prefsRepo.setAmoledBlack(enabled) }
     fun setFluidShader(enabled: Boolean) = viewModelScope.launch { repo.prefsRepo.setFluidShader(enabled) }
     fun setWavySeekbar(enabled: Boolean) = viewModelScope.launch { repo.prefsRepo.setWavySeekbar(enabled) }
+    fun setVinylModeDefault(enabled: Boolean) = viewModelScope.launch { repo.prefsRepo.setVinylModeDefault(enabled) }
+    fun setPitchLockedSpeed(enabled: Boolean) = viewModelScope.launch { repo.prefsRepo.setPitchLockedSpeed(enabled) }
     fun setAudioOffload(enabled: Boolean) = viewModelScope.launch { repo.prefsRepo.setAudioOffload(enabled) }
     fun setMinDurationSec(sec: Int) = viewModelScope.launch { repo.prefsRepo.setMinDurationSec(sec) }
 
