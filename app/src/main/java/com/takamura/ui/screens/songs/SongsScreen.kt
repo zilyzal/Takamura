@@ -265,7 +265,7 @@ fun SongsScreen(
                 }
             }
 
-            AnimatedVisibility(
+            androidx.compose.animation.AnimatedVisibility(
                 visible = activeBubble != null,
                 enter = fadeIn(),
                 exit = fadeOut(),
