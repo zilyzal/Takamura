@@ -3,8 +3,10 @@ package com.takamura.playback
 import android.media.audiofx.BassBoost
 import android.media.audiofx.Equalizer
 import android.media.audiofx.LoudnessEnhancer
+import android.media.audiofx.PresetReverb
 import com.takamura.domain.model.EqualizerBandUi
 import com.takamura.domain.model.EqualizerState
+import com.takamura.domain.model.ReverbPresetUi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -14,6 +16,7 @@ class AudioEffectsController {
     private var equalizer: Equalizer? = null
     private var bassBoost: BassBoost? = null
     private var loudnessEnhancer: LoudnessEnhancer? = null
+    private var presetReverb: PresetReverb? = null
     private var currentSessionId: Int = 0
 
     private val defaultBands = listOf(
@@ -27,15 +30,18 @@ class AudioEffectsController {
     private val _state = MutableStateFlow(EqualizerState(bands = defaultBands))
     val state: StateFlow<EqualizerState> = _state.asStateFlow()
 
-    // 7 studio-voiced 5-band curves in millibels (-1500..+1500)
+    // 10 studio-voiced 5-band audiophile curves in millibels (-1500..+1500)
     private val presetCurves = listOf(
-        intArrayOf(0, 0, 0, 0, 0),              // Flat
-        intArrayOf(650, 420, -60, 120, 240),    // Sub Bass
-        intArrayOf(-180, 140, 460, 380, 140),   // Studio Vocal
-        intArrayOf(520, 220, -140, 300, 520),   // Electronic
-        intArrayOf(240, 180, 120, 260, 340),    // Acoustic
-        intArrayOf(420, 180, -160, 260, 460),   // Rock
-        intArrayOf(320, 120, -120, -80, 180)    // Late Night
+        intArrayOf(0, 0, 0, 0, 0),              // 0 Flat
+        intArrayOf(340, 260, 80, -80, -140),    // 1 Warm Vinyl
+        intArrayOf(680, 440, -60, 120, 220),    // 2 Sub Bass
+        intArrayOf(-180, 140, 480, 400, 140),   // 3 Studio Vocal
+        intArrayOf(280, 320, 120, 220, 360),    // 4 Jazz Kissa
+        intArrayOf(540, 240, -140, 320, 520),   // 5 Electronic
+        intArrayOf(240, 200, 120, 280, 360),    // 6 Acoustic
+        intArrayOf(440, 180, -160, 280, 460),   // 7 Rock
+        intArrayOf(340, 140, -120, -100, 140),  // 8 Late Night
+        intArrayOf(-80, 40, 160, 420, 620)      // 9 Treble Air
     )
 
     fun attachToSession(audioSessionId: Int) {
@@ -92,6 +98,14 @@ class AudioEffectsController {
                 enabled = desired.enabled && desired.loudnessGainMb > 0
             }
         }
+
+        runCatching {
+            presetReverb = PresetReverb(0, audioSessionId).apply {
+                val hwPreset = desired.reverbPreset.toHardwarePreset()
+                preset = hwPreset
+                enabled = desired.enabled && desired.reverbPreset != ReverbPresetUi.OFF
+            }
+        }
     }
 
     fun setEnabled(enabled: Boolean) {
@@ -100,6 +114,7 @@ class AudioEffectsController {
         runCatching { equalizer?.enabled = enabled }
         runCatching { bassBoost?.enabled = enabled && st.bassBoostStrength > 0 }
         runCatching { loudnessEnhancer?.enabled = enabled && st.loudnessGainMb > 0 }
+        runCatching { presetReverb?.enabled = enabled && st.reverbPreset != ReverbPresetUi.OFF }
     }
 
     fun applyPreset(presetIndex: Int) {
@@ -167,13 +182,40 @@ class AudioEffectsController {
         }
     }
 
+    fun setReverbPreset(preset: ReverbPresetUi) {
+        _state.update {
+            it.copy(
+                enabled = if (preset != ReverbPresetUi.OFF) true else it.enabled,
+                reverbPreset = preset
+            )
+        }
+        val active = _state.value.enabled
+        runCatching {
+            equalizer?.enabled = active
+            presetReverb?.let { rv ->
+                rv.preset = preset.toHardwarePreset()
+                rv.enabled = active && preset != ReverbPresetUi.OFF
+            }
+        }
+    }
+
+    private fun ReverbPresetUi.toHardwarePreset(): Short = when (this) {
+        ReverbPresetUi.OFF -> PresetReverb.PRESET_NONE
+        ReverbPresetUi.SMALL_ROOM -> PresetReverb.PRESET_SMALLROOM
+        ReverbPresetUi.STUDIO -> PresetReverb.PRESET_MEDIUMROOM
+        ReverbPresetUi.CONCERT_HALL -> PresetReverb.PRESET_LARGEHALL
+        ReverbPresetUi.PLATE -> PresetReverb.PRESET_PLATE
+    }
+
     private fun releaseHardwareOnly() {
         runCatching { equalizer?.release() }
         runCatching { bassBoost?.release() }
         runCatching { loudnessEnhancer?.release() }
+        runCatching { presetReverb?.release() }
         equalizer = null
         bassBoost = null
         loudnessEnhancer = null
+        presetReverb = null
     }
 
     fun release() {

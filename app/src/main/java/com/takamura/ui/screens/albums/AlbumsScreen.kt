@@ -11,7 +11,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -38,7 +38,6 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -50,8 +49,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -64,10 +65,12 @@ import com.takamura.domain.model.Track
 import com.takamura.domain.model.formatDuration
 import com.takamura.ui.LibraryUiState
 import com.takamura.ui.components.AlbumArtImage
-import com.takamura.ui.components.PrismaticGlassSurface
+import com.takamura.ui.components.TactileSurface
 import com.takamura.ui.components.TrackRowItem
+import com.takamura.ui.components.bouncingClickable
 import com.takamura.ui.theme.LocalTakamuraColors
-import com.takamura.ui.theme.tabular
+import com.takamura.ui.theme.TakamuraDisplayFont
+import com.takamura.ui.theme.TakamuraMonoFont
 import kotlin.coroutines.cancellation.CancellationException
 
 @OptIn(ExperimentalSharedTransitionApi::class)
@@ -87,7 +90,6 @@ fun AlbumsScreen(
     var selectedAlbum by remember { mutableStateOf<Album?>(null) }
     var backProgress by remember { mutableFloatStateOf(0f) }
 
-    // Android 17 Predictive Back with live spatial shrink preview
     PredictiveBackHandler(enabled = selectedAlbum != null) { progress ->
         try {
             progress.collect { event ->
@@ -118,29 +120,48 @@ fun AlbumsScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 20.dp, vertical = 12.dp),
+                            .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 10.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalAlignment = Alignment.Bottom
                     ) {
+                        Column {
+                            Text(
+                                text = "DISCOGRAPHY",
+                                color = colors.accent,
+                                fontFamily = TakamuraMonoFont,
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 1.4.sp
+                            )
+                            Text(
+                                text = "Albums",
+                                fontFamily = TakamuraDisplayFont,
+                                fontStyle = FontStyle.Italic,
+                                fontSize = 38.sp,
+                                lineHeight = 40.sp,
+                                color = colors.textPrimary
+                            )
+                        }
                         Text(
-                            text = "Albums",
-                            style = MaterialTheme.typography.displaySmall,
-                            color = colors.textPrimary
-                        )
-                        Text(
-                            text = "${library.albums.size} releases",
-                            color = colors.textSecondary,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold
+                            text = "${library.albums.size} RELEASES",
+                            color = colors.textMuted,
+                            fontFamily = TakamuraMonoFont,
+                            fontSize = 11.sp,
+                            modifier = Modifier.padding(bottom = 6.dp)
                         )
                     }
 
                     LazyVerticalGrid(
                         columns = GridCells.Adaptive(minSize = 156.dp),
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 4.dp, bottom = bottomPadding),
+                        contentPadding = PaddingValues(
+                            start = 18.dp,
+                            end = 18.dp,
+                            top = 4.dp,
+                            bottom = bottomPadding
+                        ),
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(18.dp)
+                        verticalArrangement = Arrangement.spacedBy(20.dp)
                     ) {
                         items(
                             items = library.albums,
@@ -150,44 +171,64 @@ fun AlbumsScreen(
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(22.dp))
-                                    .clickable {
-                                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                    .bouncingClickable(scaleDown = 0.95f) {
                                         selectedAlbum = item
                                     }
                             ) {
-                                AlbumArtImage(
-                                    albumId = item.id,
-                                    trackUri = item.representativeTrackUri,
-                                    artworkUri = item.artworkUri,
-                                    filePath = item.representativeFilePath,
-                                    contentDescription = item.name,
-                                    cornerRadius = 22.dp,
+                                Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .aspectRatio(1f)
-                                        .sharedElement(
-                                            rememberSharedContentState(key = "album_art_${item.id}"),
-                                            this@AnimatedContent
+                                ) {
+                                    AlbumArtImage(
+                                        albumId = item.id,
+                                        trackUri = item.representativeTrackUri,
+                                        artworkUri = item.artworkUri,
+                                        filePath = item.representativeFilePath,
+                                        contentDescription = item.name,
+                                        cornerRadius = 22.dp,
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .border(0.65.dp, colors.specularTop, RoundedCornerShape(22.dp))
+                                            .sharedElement(
+                                                rememberSharedContentState(key = "album_art_${item.id}"),
+                                                this@AnimatedContent
+                                            )
+                                    )
+                                    // Subtle mono track count pill tucked in top-right
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .padding(9.dp)
+                                            .clip(RoundedCornerShape(50))
+                                            .background(Color.Black.copy(alpha = 0.58f))
+                                            .padding(horizontal = 7.dp, vertical = 2.5.dp)
+                                    ) {
+                                        Text(
+                                            text = if (item.year > 0) "${item.year}" else "${item.trackCount}T",
+                                            color = Color(0xFFF6F1E7),
+                                            fontFamily = TakamuraMonoFont,
+                                            fontSize = 9.5.sp,
+                                            fontWeight = FontWeight.Bold
                                         )
-                                )
-                                Spacer(modifier = Modifier.height(8.dp))
+                                    }
+                                }
+                                Spacer(modifier = Modifier.height(9.dp))
                                 Text(
                                     text = item.name,
                                     color = colors.textPrimary,
                                     fontSize = 14.5.sp,
                                     fontWeight = FontWeight.Bold,
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.padding(horizontal = 2.dp)
+                                    overflow = TextOverflow.Ellipsis
                                 )
+                                Spacer(modifier = Modifier.height(2.dp))
                                 Text(
-                                    text = "${item.artist} · ${item.trackCount} songs",
+                                    text = "${item.artist} · ${item.trackCount} tracks",
                                     color = colors.textSecondary,
                                     fontSize = 12.sp,
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.padding(horizontal = 2.dp)
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
@@ -196,170 +237,194 @@ fun AlbumsScreen(
             } else {
                 val albumTracks = remember(library.allTracks, targetAlbum.id) {
                     library.allTracks
-                        .filter {
-                            val key = if (it.albumId > 0L) it.albumId else it.album.lowercase().hashCode().toLong()
-                            key == targetAlbum.id
-                        }
-                        .sortedWith(compareBy({ it.trackNumber.takeIf { n -> n > 0 } ?: 999 }, { it.title.lowercase() }))
+                        .filter { it.albumId == targetAlbum.id }
+                        .sortedWith(compareBy({ it.trackNumber }, { it.title.lowercase() }))
                 }
 
-                LazyColumn(
+                Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .statusBarsPadding()
                         .graphicsLayer {
                             val s = 1f - backProgress * 0.08f
                             scaleX = s
                             scaleY = s
                             alpha = 1f - backProgress * 0.25f
-                        },
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = bottomPadding),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    item(key = "album_back") {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            PrismaticGlassSurface(
-                                modifier = Modifier
-                                    .size(42.dp)
-                                    .clickable { selectedAlbum = null },
-                                shape = CircleShape,
-                                elevated = true
-                            ) {
-                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                        contentDescription = "Back",
-                                        tint = colors.textPrimary,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
-                            }
                         }
-                    }
-
-                    item(key = "album_hero_stage") {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 10.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            AlbumArtImage(
-                                albumId = targetAlbum.id,
-                                trackUri = targetAlbum.representativeTrackUri,
-                                artworkUri = targetAlbum.artworkUri,
-                                filePath = targetAlbum.representativeFilePath,
-                                contentDescription = targetAlbum.name,
-                                heroQuality = true,
-                                cornerRadius = 28.dp,
-                                modifier = Modifier
-                                    .size(228.dp)
-                                    .sharedElement(
-                                        rememberSharedContentState(key = "album_art_${targetAlbum.id}"),
-                                        this@AnimatedContent
-                                    )
-                            )
-                            Spacer(modifier = Modifier.height(16.dp))
-                            Text(
-                                text = targetAlbum.name,
-                                style = MaterialTheme.typography.headlineMedium,
-                                color = colors.textPrimary,
-                                textAlign = TextAlign.Center,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = targetAlbum.artist,
-                                color = colors.accent,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Spacer(modifier = Modifier.height(3.dp))
-                            val meta = buildString {
-                                if (targetAlbum.year > 0) append("${targetAlbum.year} · ")
-                                append("${albumTracks.size} tracks · ${formatDuration(targetAlbum.totalDurationMs)}")
-                            }
-                            Text(
-                                text = meta,
-                                color = colors.textSecondary,
-                                fontSize = 12.sp,
-                                style = MaterialTheme.typography.bodyMedium.tabular()
-                            )
-                            Spacer(modifier = Modifier.height(16.dp))
-                            Row(
+                ) {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .statusBarsPadding(),
+                        contentPadding = PaddingValues(top = 10.dp, bottom = bottomPadding)
+                    ) {
+                        item(key = "album_detail_hero") {
+                            Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 8.dp),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    .padding(horizontal = 20.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
                             ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    TactileSurface(
+                                        modifier = Modifier
+                                            .size(42.dp)
+                                            .bouncingClickable { selectedAlbum = null },
+                                        shape = CircleShape,
+                                        elevated = true
+                                    ) {
+                                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                                contentDescription = "Back",
+                                                tint = colors.textPrimary,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
+                                    }
+
+                                    Text(
+                                        text = if (targetAlbum.year > 0) "LP · ${targetAlbum.year}" else "ALBUM RELEASE",
+                                        color = colors.accent,
+                                        fontFamily = TakamuraMonoFont,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        letterSpacing = 1.4.sp
+                                    )
+
+                                    Spacer(modifier = Modifier.width(42.dp))
+                                }
+
+                                Spacer(modifier = Modifier.height(16.dp))
+
                                 Box(
                                     modifier = Modifier
-                                        .weight(1f)
-                                        .height(48.dp)
-                                        .clip(RoundedCornerShape(24.dp))
+                                        .size(234.dp)
                                         .background(
-                                            Brush.horizontalGradient(
-                                                listOf(colors.accent, colors.accentSecondary)
-                                            )
-                                        )
-                                        .clickable {
-                                            view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                                            onPlayTracks(albumTracks, 0, false)
-                                        },
+                                            Brush.radialGradient(
+                                                listOf(colors.accent.copy(alpha = 0.26f), Color.Transparent)
+                                            ),
+                                            CircleShape
+                                        ),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(Icons.Rounded.PlayArrow, null, tint = colors.onAccent)
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text("Play Album", color = colors.onAccent, fontWeight = FontWeight.ExtraBold)
-                                    }
+                                    AlbumArtImage(
+                                        albumId = targetAlbum.id,
+                                        trackUri = targetAlbum.representativeTrackUri,
+                                        artworkUri = targetAlbum.artworkUri,
+                                        filePath = targetAlbum.representativeFilePath,
+                                        contentDescription = targetAlbum.name,
+                                        heroQuality = true,
+                                        cornerRadius = 28.dp,
+                                        modifier = Modifier
+                                            .size(220.dp)
+                                            .border(0.8.dp, colors.specularTop, RoundedCornerShape(28.dp))
+                                            .sharedElement(
+                                                rememberSharedContentState(key = "album_art_${targetAlbum.id}"),
+                                                this@AnimatedContent
+                                            )
+                                    )
                                 }
 
-                                PrismaticGlassSurface(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(48.dp)
-                                        .clickable {
-                                            view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                                            onPlayTracks(albumTracks, 0, true)
-                                        },
-                                    shape = RoundedCornerShape(24.dp),
-                                    elevated = true
+                                Spacer(modifier = Modifier.height(18.dp))
+
+                                Text(
+                                    text = targetAlbum.name,
+                                    fontFamily = TakamuraDisplayFont,
+                                    fontSize = 33.sp,
+                                    lineHeight = 36.sp,
+                                    color = colors.textPrimary,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = targetAlbum.artist,
+                                    color = colors.accent,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = "${albumTracks.size} TRACKS · ${formatDuration(targetAlbum.totalDurationMs)}",
+                                    color = colors.textMuted,
+                                    fontFamily = TakamuraMonoFont,
+                                    fontSize = 11.sp,
+                                    letterSpacing = 0.8.sp
+                                )
+
+                                Spacer(modifier = Modifier.height(18.dp))
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxSize(),
-                                        horizontalArrangement = Arrangement.Center,
-                                        verticalAlignment = Alignment.CenterVertically
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(48.dp)
+                                            .clip(RoundedCornerShape(50))
+                                            .background(colors.accent)
+                                            .bouncingClickable(scaleDown = 0.94f) {
+                                                if (albumTracks.isNotEmpty()) onPlayTracks(albumTracks, 0, false)
+                                            },
+                                        contentAlignment = Alignment.Center
                                     ) {
-                                        Icon(Icons.Rounded.Shuffle, null, tint = colors.textPrimary, modifier = Modifier.size(18.dp))
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text("Shuffle", color = colors.textPrimary, fontWeight = FontWeight.Bold)
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Icon(Icons.Rounded.PlayArrow, null, tint = colors.onAccent, modifier = Modifier.size(20.dp))
+                                            Text("Play Album", color = colors.onAccent, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+
+                                    TactileSurface(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(48.dp)
+                                            .bouncingClickable(scaleDown = 0.94f) {
+                                                if (albumTracks.isNotEmpty()) onPlayTracks(albumTracks, 0, true)
+                                            },
+                                        shape = RoundedCornerShape(50),
+                                        elevated = true
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxSize(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.Center
+                                        ) {
+                                            Icon(Icons.Rounded.Shuffle, null, tint = colors.textPrimary, modifier = Modifier.size(18.dp))
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text("Shuffle", color = colors.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                                        }
                                     }
                                 }
-                            }
-                            Spacer(modifier = Modifier.height(10.dp))
-                        }
-                    }
 
-                    itemsIndexed(
-                        items = albumTracks,
-                        key = { _, t -> "alb_tr_${t.id}" },
-                        contentType = { _, _ -> "album_track_row" }
-                    ) { idx, track ->
-                        TrackRowItem(
-                            track = track,
-                            isCurrent = playback.currentTrack?.id == track.id,
-                            isPlaying = playback.isPlaying,
-                            indexNumber = track.trackNumber.takeIf { it > 0 } ?: (idx + 1),
-                            onClick = { onPlayTracks(albumTracks, idx, false) },
-                            onMoreClick = { onTrackMore(track) },
-                            onSwipePlayNext = { onPlayNext(track) },
-                            onSwipeFavorite = { onToggleFavorite(track) }
-                        )
+                                Spacer(modifier = Modifier.height(18.dp))
+                            }
+                        }
+
+                        itemsIndexed(
+                            items = albumTracks,
+                            key = { _, t -> "alb_${targetAlbum.id}_${t.id}" }
+                        ) { idx, track ->
+                            val trackNum = if (track.trackNumber in 1..99) track.trackNumber else idx + 1
+                            TrackRowItem(
+                                track = track,
+                                isCurrent = playback.currentTrack?.id == track.id,
+                                isPlaying = playback.isPlaying && playback.currentTrack?.id == track.id,
+                                indexLabel = "%02d".format(trackNum),
+                                showArtwork = false,
+                                onClick = { onPlayTracks(albumTracks, idx, false) },
+                                onMoreClick = { onTrackMore(track) },
+                                onPlayNext = { onPlayNext(track) },
+                                onToggleFavorite = { onToggleFavorite(track) }
+                            )
+                        }
                     }
                 }
             }

@@ -5,55 +5,51 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Outer vinyl acoustic ring -->
+
+    <!-- Outer vinyl micro-groove rings -->
     <path
         android:fillColor="#00000000"
-        android:pathData="M54,28A26,26 0,1 1,28 54A26,26 0,0 1,54 28Z"
-        android:strokeAlpha="0.45"
-        android:strokeColor="#FF7DD3FC"
-        android:strokeWidth="2.4" />
-    <!-- Harmonic soundbars / stylized T wave -->
+        android:pathData="M54,24 A30,30 0 1,0 54,84 A30,30 0 1,0 54,24 Z"
+        android:strokeWidth="1.6"
+        android:strokeColor="#55F2B866" />
+
     <path
-        android:pathData="M37,48C37,45.8 38.8,44 41,44C43.2,44 45,45.8 45,48L45,60C45,62.2 43.2,64 41,64C38.8,64 37,62.2 37,60Z">
-        <aapt:attr name="android:fillColor">
-            <gradient
-                android:endX="45"
-                android:endY="64"
-                android:startX="37"
-                android:startY="44"
-                android:type="linear">
-                <item android:color="#FF7DD3FC" android:offset="0.0" />
-                <item android:color="#FF38BDF8" android:offset="1.0" />
-            </gradient>
-        </aapt:attr>
-    </path>
-    <path
-        android:pathData="M50,36C50,33.8 51.8,32 54,32C56.2,32 58,33.8 58,36L58,72C58,74.2 56.2,76 54,76C51.8,76 50,74.2 50,72Z">
-        <aapt:attr name="android:fillColor">
-            <gradient
-                android:endX="58"
-                android:endY="76"
-                android:startX="50"
-                android:startY="32"
-                android:type="linear">
-                <item android:color="#FFF8FAFC" android:offset="0.0" />
-                <item android:color="#FF7DD3FC" android:offset="0.5" />
-                <item android:color="#FFC084FC" android:offset="1.0" />
-            </gradient>
-        </aapt:attr>
-    </path>
-    <path
-        android:pathData="M63,43C63,40.8 64.8,39 67,39C69.2,39 71,40.8 71,43L71,65C71,67.2 69.2,69 67,69C64.8,69 63,67.2 63,65Z">
+        android:fillColor="#00000000"
+        android:pathData="M54,31 A23,23 0 1,0 54,77 A23,23 0 1,0 54,31 Z"
+        android:strokeWidth="1.2"
+        android:strokeColor="#38F6F1E7" />
+
+    <!-- Signature warm gold Vinyl / Editorial T emblem -->
+    <path android:pathData="M54,37 A17,17 0 1,0 54,71 A17,17 0 1,0 54,37 Z">
         <aapt:attr name="android:fillColor">
             <gradient
                 android:endX="71"
-                android:endY="69"
-                android:startX="63"
-                android:startY="39"
+                android:endY="71"
+                android:startX="37"
+                android:startY="37"
                 android:type="linear">
-                <item android:color="#FFC084FC" android:offset="0.0" />
-                <item android:color="#FF818CF8" android:offset="1.0" />
+                <item android:color="#FFF7D49A" android:offset="0.0" />
+                <item android:color="#FFF2B866" android:offset="0.5" />
+                <item android:color="#FFD97757" android:offset="1.0" />
             </gradient>
         </aapt:attr>
     </path>
+
+    <!-- Stylized Hi-Fi Spindle & Tonearm Cutout -->
+    <path
+        android:fillColor="#FF0C0A08"
+        android:pathData="M45.5,46.5 L62.5,46.5 L62.5,50.5 L56.2,50.5 L56.2,63.5 L51.8,63.5 L51.8,50.5 L45.5,50.5 Z" />
+
+    <!-- Brushed Tonearm Accent -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M75,30 L75,49 L66.5,58.5"
+        android:strokeWidth="2.8"
+        android:strokeColor="#FFF6F1E7"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+
+    <path
+        android:fillColor="#FFF2B866"
+        android:pathData="M75,27.5 A3.5,3.5 0 1,0 75,34.5 A3.5,3.5 0 1,0 75,27.5 Z" />
 </vector>

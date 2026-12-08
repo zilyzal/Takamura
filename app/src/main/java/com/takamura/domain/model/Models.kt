@@ -19,9 +19,69 @@ enum class RepeatModeUi {
     ONE
 }
 
-enum class ArtworkStageMode {
-    COVERFLOW,
-    VINYL
+enum class PlayerStageStyle(val label: String, val subtitle: String) {
+    EDITORIAL("Editorial", "Full-bleed sleeve with warm ambient aura"),
+    VINYL("Turntable", "33⅓ RPM micro-grooved vinyl & pivoting tonearm"),
+    EXPRESSIVE("Sculpted", "Material 3 Expressive polygon sleeve & VU pulse")
+}
+
+enum class ThemePreset(
+    val label: String,
+    val subtitle: String,
+    val primaryPreview: Color,
+    val secondaryPreview: Color,
+    val baseBg: Color
+) {
+    ADAPTIVE(
+        label = "Adaptive Vinyl",
+        subtitle = "Blooms from your album art",
+        primaryPreview = Color(0xFFF2B866),
+        secondaryPreview = Color(0xFFE87A64),
+        baseBg = Color(0xFF0A0908)
+    ),
+    AMBER_KISSA(
+        label = "Amber Kissa",
+        subtitle = "Warm Tokyo jazz-bar tungsten",
+        primaryPreview = Color(0xFFF2B866),
+        secondaryPreview = Color(0xFFE07A5F),
+        baseBg = Color(0xFF0B0907)
+    ),
+    SAKURA_DUSK(
+        label = "Sakura Dusk",
+        subtitle = "Soft nocturnal rose & plum",
+        primaryPreview = Color(0xFFF5A3B7),
+        secondaryPreview = Color(0xFFD8B4FE),
+        baseBg = Color(0xFF0C080B)
+    ),
+    JADE_STUDIO(
+        label = "Jade Studio",
+        subtitle = "Acoustic monitor sage & pine",
+        primaryPreview = Color(0xFF6EE7B7),
+        secondaryPreview = Color(0xFF5EEAD4),
+        baseBg = Color(0xFF070C0A)
+    ),
+    CRIMSON_VELVET(
+        label = "Crimson Velvet",
+        subtitle = "Editorial vermilion & gold",
+        primaryPreview = Color(0xFFFB7185),
+        secondaryPreview = Color(0xFFFBBF24),
+        baseBg = Color(0xFF0D0809)
+    ),
+    MONOCHROME(
+        label = "Monochrome Ink",
+        subtitle = "Pure ivory & graphite minimal",
+        primaryPreview = Color(0xFFF6F1E7),
+        secondaryPreview = Color(0xFFC2B9AC),
+        baseBg = Color(0xFF090909)
+    )
+}
+
+enum class ReverbPresetUi(val label: String) {
+    OFF("Off"),
+    SMALL_ROOM("Small Room"),
+    STUDIO("Studio"),
+    CONCERT_HALL("Hall"),
+    PLATE("Plate")
 }
 
 @Immutable
@@ -69,7 +129,14 @@ data class Track(
         get() = codecLabel == "FLAC" || codecLabel == "WAV" || codecLabel == "ALAC"
 
     val formatBadge: String
-        get() = if (bitrateKbps > 0) "$codecLabel · $bitrateKbps kbps" else codecLabel
+        get() = if (bitrateKbps > 0) "$codecLabel · $bitrateKbps KBPS" else codecLabel
+
+    val sizeMbLabel: String
+        get() {
+            if (sizeBytes <= 0L) return "—"
+            val mb = sizeBytes / (1024.0 * 1024.0)
+            return "%.1f MB".format(mb)
+        }
 }
 
 @Immutable
@@ -118,12 +185,12 @@ data class LyricLine(
 
 @Immutable
 data class ArtworkPalette(
-    val primary: Color = Color(0xFF7DD3FC),
-    val secondary: Color = Color(0xFFC084FC),
-    val tertiary: Color = Color(0xFF38BDF8),
-    val glow: Color = Color(0xFF2563EB),
-    val surfaceTint: Color = Color(0xFF0A101D),
-    val onAccent: Color = Color(0xFF04101C)
+    val primary: Color = Color(0xFFF2B866),
+    val secondary: Color = Color(0xFFE87A64),
+    val tertiary: Color = Color(0xFFD4A373),
+    val glow: Color = Color(0xFF9C5B2D),
+    val surfaceTint: Color = Color(0xFF14110E),
+    val onAccent: Color = Color(0xFF140D06)
 )
 
 @Immutable
@@ -141,24 +208,29 @@ data class EqualizerState(
     val presetIndex: Int = 0,
     val presetNames: List<String> = listOf(
         "Flat",
+        "Warm Vinyl",
         "Sub Bass",
         "Studio Vocal",
+        "Jazz Kissa",
         "Electronic",
         "Acoustic",
         "Rock",
-        "Late Night"
+        "Late Night",
+        "Treble Air"
     ),
     val bands: List<EqualizerBandUi> = emptyList(),
-    val bassBoostStrength: Int = 0, // 0..1000
-    val loudnessGainMb: Int = 0     // 0..1000 mB (+0..+10 dB)
+    val bassBoostStrength: Int = 0,
+    val loudnessGainMb: Int = 0,
+    val reverbPreset: ReverbPresetUi = ReverbPresetUi.OFF
 )
 
 @Immutable
 data class UserPrefs(
-    val amoledBlack: Boolean = true,
+    val amoledBlack: Boolean = false,
+    val themePreset: ThemePreset = ThemePreset.ADAPTIVE,
     val fluidShaderEnabled: Boolean = true,
     val wavySeekbarEnabled: Boolean = true,
-    val vinylModeDefault: Boolean = false,
+    val defaultStageStyle: PlayerStageStyle = PlayerStageStyle.EDITORIAL,
     val pitchLockedSpeed: Boolean = true,
     val audioOffloadEnabled: Boolean = false,
     val minDurationSec: Int = 20,
@@ -177,6 +249,8 @@ data class PlaybackMetaState(
     val pitchLocked: Boolean = true,
     val sleepTimerRemainingMs: Long = 0L,
     val sleepAfterCurrentTrack: Boolean = false,
+    val loopPointAMs: Long? = null,
+    val loopPointBMs: Long? = null,
     val lyrics: List<LyricLine> = emptyList(),
     val isSyncedLyrics: Boolean = false
 )

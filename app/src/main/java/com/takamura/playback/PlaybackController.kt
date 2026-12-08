@@ -104,6 +104,8 @@ class PlaybackController(
                 mc.pause()
                 _metaState.update { it.copy(sleepAfterCurrentTrack = false) }
             }
+            // Clear A-B loop when switching tracks
+            _metaState.update { it.copy(loopPointAMs = null, loopPointBMs = null) }
             syncFromPlayer(mc)
             val currentId = mediaItem?.mediaId?.toLongOrNull()
             if (currentId != null && currentId != lastRecordedTrackId) {
@@ -133,7 +135,6 @@ class PlaybackController(
     fun playQueue(tracks: List<Track>, startIndex: Int, shuffle: Boolean = false) {
         if (tracks.isEmpty()) return
         withController { mc ->
-            // Non-destructive shuffle: preserve natural track order in queue so disabling shuffle restores order!
             val safeIdx = if (shuffle && tracks.size > 1) {
                 startIndex.takeIf { it in tracks.indices } ?: Random.nextInt(tracks.size)
             } else {
@@ -150,6 +151,7 @@ class PlaybackController(
 
             val selected = tracks[safeIdx]
             lastRecordedTrackId = selected.id
+            _metaState.update { it.copy(loopPointAMs = null, loopPointBMs = null) }
             scope.launch { repository.recordPlay(selected.id) }
             loadLyricsForCurrent(selected.id)
             syncFromPlayer(mc)
@@ -214,6 +216,69 @@ class PlaybackController(
                 syncFromPlayer(mc)
             }
         }
+    }
+
+    fun moveQueueItem(fromIndex: Int, toIndex: Int) {
+        withController { mc ->
+            val count = mc.mediaItemCount
+            if (fromIndex !in 0 until count || toIndex !in 0 until count || fromIndex == toIndex) return@withController
+            val mutable = currentQueueTracks.toMutableList()
+            if (fromIndex in mutable.indices && toIndex in mutable.indices) {
+                val moved = mutable.removeAt(fromIndex)
+                mutable.add(toIndex, moved)
+                currentQueueTracks = mutable
+            }
+            mc.moveMediaItem(fromIndex, toIndex)
+            syncFromPlayer(mc)
+        }
+    }
+
+    fun clearUpcomingQueue() {
+        withController { mc ->
+            val cur = mc.currentMediaItemIndex
+            val count = mc.mediaItemCount
+            if (cur in 0 until count - 1) {
+                val keepCount = cur + 1
+                if (keepCount <= currentQueueTracks.size) {
+                    currentQueueTracks = currentQueueTracks.take(keepCount)
+                }
+                mc.removeMediaItems(cur + 1, count)
+                syncFromPlayer(mc)
+            }
+        }
+    }
+
+    fun toggleABLoop() {
+        val st = _metaState.value
+        val pos = _progressState.value.positionMs.coerceAtLeast(0L)
+        val dur = _progressState.value.durationMs.coerceAtLeast(1L)
+        when {
+            st.loopPointAMs == null -> {
+                _metaState.update { it.copy(loopPointAMs = pos, loopPointBMs = null) }
+            }
+            st.loopPointBMs == null -> {
+                val a = st.loopPointAMs
+                val b = pos.coerceAtMost(dur)
+                if (b > a + 800L) {
+                    _metaState.update { it.copy(loopPointBMs = b) }
+                    seekTo(a)
+                } else {
+                    // Too close to A: set a clean 8-second loop or clear
+                    val fallbackB = (a + 8000L).coerceAtMost(dur)
+                    if (fallbackB > a + 800L) {
+                        _metaState.update { it.copy(loopPointBMs = fallbackB) }
+                        seekTo(a)
+                    } else {
+                        clearABLoop()
+                    }
+                }
+            }
+            else -> clearABLoop()
+        }
+    }
+
+    fun clearABLoop() {
+        _metaState.update { it.copy(loopPointAMs = null, loopPointBMs = null) }
     }
 
     fun togglePlayPause() {
@@ -306,7 +371,6 @@ class PlaybackController(
             while (isActive) {
                 val rem = (endTime - System.currentTimeMillis()).coerceAtLeast(0L)
                 _metaState.update { it.copy(sleepTimerRemainingMs = rem) }
-                // Gentle 4-second analog volume fade-out right before sleep
                 if (rem in 1L..4000L) {
                     controller?.volume = (rem / 4000f).coerceIn(0.05f, 1f)
                 }
@@ -343,8 +407,18 @@ class PlaybackController(
             while (isActive) {
                 val mc = controller
                 if (mc != null && mc.isPlaying) {
-                    val pos = mc.currentPosition.coerceAtLeast(0L)
+                    var pos = mc.currentPosition.coerceAtLeast(0L)
                     val dur = mc.duration.takeIf { it > 0L } ?: _progressState.value.durationMs
+
+                    // Seamless A-B studio loop enforcement
+                    val meta = _metaState.value
+                    val loopA = meta.loopPointAMs
+                    val loopB = meta.loopPointBMs
+                    if (loopA != null && loopB != null && loopB > loopA && pos >= loopB) {
+                        mc.seekTo(loopA)
+                        pos = loopA
+                    }
+
                     _progressState.update {
                         if (it.positionMs == pos && it.durationMs == dur) it
                         else PlaybackProgressState(positionMs = pos, durationMs = dur)
@@ -373,7 +447,6 @@ class PlaybackController(
         val currentTrack = currentId?.let { trackLookup[it] }
             ?: resolvedQueue.getOrNull(currentIdx)
             ?: mc.currentMediaItem?.let { item ->
-                // External URI playback fallback
                 val uri = item.localConfiguration?.uri
                 if (uri != null) {
                     Track(

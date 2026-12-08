@@ -8,6 +8,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -30,7 +31,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Album
-import androidx.compose.material.icons.rounded.Explore
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
@@ -47,15 +48,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -65,19 +66,21 @@ import androidx.compose.ui.unit.sp
 import com.takamura.domain.model.Track
 import com.takamura.ui.theme.LocalTakamuraColors
 import kotlinx.coroutines.launch
-import kotlin.math.abs
 import kotlin.math.roundToInt
 
 enum class MainTab(val label: String, val icon: ImageVector) {
-    HOME("Discover", Icons.Rounded.Explore),
+    HOME("Room", Icons.Rounded.AutoAwesome),
     SONGS("Songs", Icons.Rounded.MusicNote),
     ALBUMS("Albums", Icons.Rounded.Album),
-    LIBRARY("Library", Icons.Rounded.LibraryMusic)
+    LIBRARY("Vault", Icons.Rounded.LibraryMusic)
 }
 
 /**
- * Spatial Prismatic Mini-Player Capsule with Circular Progress Ring around Play/Pause,
- * non-conflicting swipe-left/right to skip track, and drag-up / tap to morph into Now Playing.
+ * Slim Artwork-Tinted Floating Mini-Player Capsule:
+ * - Warm chroma-tinted obsidian pill with whisper top highlight
+ * - Razor-thin live 120Hz glowing progress hairline along its bottom edge (zero parent recomposition!)
+ * - Swipe left/right on artwork/title to skip tracks with spring recoil
+ * - Drag up or tap to morph seamlessly into full Now Playing Sanctuary
  */
 @Composable
 fun FloatingMiniPlayer(
@@ -98,13 +101,35 @@ fun FloatingMiniPlayer(
     val slideX = remember { Animatable(0f) }
     var lastVerticalVel by remember { mutableFloatStateOf(0f) }
 
-    PrismaticGlassSurface(
+    val capsuleShape = RoundedCornerShape(22.dp)
+
+    Box(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 14.dp)
             .graphicsLayer {
                 translationX = slideX.value
             }
+            .clip(capsuleShape)
+            .background(
+                Brush.linearGradient(
+                    colors = listOf(
+                        colors.accent.copy(alpha = 0.22f),
+                        colors.chromeGlass,
+                        colors.sheetGlass
+                    )
+                )
+            )
+            .border(
+                width = 0.7.dp,
+                brush = Brush.verticalGradient(
+                    listOf(
+                        colors.accent.copy(alpha = 0.34f),
+                        colors.hairline
+                    )
+                ),
+                shape = capsuleShape
+            )
             .pointerInput(Unit) {
                 detectVerticalDragGestures(
                     onVerticalDrag = { change, dragAmount ->
@@ -119,36 +144,33 @@ fun FloatingMiniPlayer(
                         lastVerticalVel = 0f
                     }
                 )
-            },
-        shape = RoundedCornerShape(26.dp),
-        elevated = true,
-        tintColor = colors.accent
+            }
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 8.dp),
+                .padding(start = 8.dp, end = 8.dp, top = 7.dp, bottom = 9.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Left interactive zone: Art + Metadata (handles tap-to-expand and horizontal swipe-to-skip cleanly!)
+            // Left interactive zone: Art + Metadata
             Row(
                 modifier = Modifier
                     .weight(1f)
-                    .clip(RoundedCornerShape(18.dp))
+                    .clip(RoundedCornerShape(14.dp))
                     .pointerInput(track.id) {
                         detectHorizontalDragGestures(
                             onHorizontalDrag = { change, delta ->
                                 change.consume()
-                                scope.launch { slideX.snapTo((slideX.value + delta * 0.5f).coerceIn(-120f, 120f)) }
+                                scope.launch { slideX.snapTo((slideX.value + delta * 0.45f).coerceIn(-110f, 110f)) }
                             },
                             onDragEnd = {
                                 val dx = slideX.value
                                 when {
-                                    dx < -64f -> {
+                                    dx < -58f -> {
                                         view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                                         onSkipNext()
                                     }
-                                    dx > 64f -> {
+                                    dx > 58f -> {
                                         view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                                         onSkipPrev()
                                     }
@@ -179,17 +201,17 @@ fun FloatingMiniPlayer(
                     artworkUri = track.artworkUri,
                     filePath = track.filePath,
                     contentDescription = track.title,
-                    cornerRadius = 16.dp,
-                    modifier = Modifier.size(48.dp)
+                    cornerRadius = 14.dp,
+                    modifier = Modifier.size(44.dp)
                 )
 
-                Spacer(modifier = Modifier.width(12.dp))
+                Spacer(modifier = Modifier.width(11.dp))
 
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = track.title,
                         color = colors.textPrimary,
-                        fontSize = 14.5.sp,
+                        fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -198,67 +220,72 @@ fun FloatingMiniPlayer(
                     Text(
                         text = track.artist,
                         color = colors.textSecondary,
-                        fontSize = 12.sp,
+                        fontSize = 11.8.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.width(8.dp))
+            Spacer(modifier = Modifier.width(6.dp))
 
-            // Play/Pause button wrapped in live 120Hz deferred Circular Progress Ring (zero parent recomposition!)
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(CircleShape)
-                    .clickable {
-                        view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                        onTogglePlay()
-                    },
-                contentAlignment = Alignment.Center
-            ) {
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    val stroke = 2.4.dp.toPx()
-                    drawCircle(
-                        color = Color.White.copy(alpha = 0.12f),
-                        radius = (size.minDimension - stroke) / 2f,
-                        style = Stroke(width = stroke)
-                    )
-                    val sweep = (progressProvider().coerceIn(0f, 1f)) * 360f
-                    drawArc(
-                        brush = Brush.sweepGradient(listOf(colors.accent, colors.accentSecondary, colors.accent)),
-                        startAngle = -90f,
-                        sweepAngle = sweep,
-                        useCenter = false,
-                        style = Stroke(width = stroke, cap = StrokeCap.Round)
-                    )
-                }
-                Icon(
-                    imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                    contentDescription = if (isPlaying) "Pause" else "Play",
-                    tint = colors.textPrimary,
-                    modifier = Modifier.size(22.dp)
-                )
-            }
-
-            Spacer(modifier = Modifier.width(2.dp))
-
+            // Tactile Play/Pause button
             Box(
                 modifier = Modifier
                     .size(38.dp)
                     .clip(CircleShape)
-                    .clickable {
-                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                        onSkipNext()
-                    },
+                    .background(colors.accent)
+                    .bouncingClickable(scaleDown = 0.88f, onClick = onTogglePlay),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                    contentDescription = if (isPlaying) "Pause" else "Play",
+                    tint = colors.onAccent,
+                    modifier = Modifier.size(21.dp)
+                )
+            }
+
+            Spacer(modifier = Modifier.width(4.dp))
+
+            // Skip Next button
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .bouncingClickable(scaleDown = 0.88f, onClick = onSkipNext),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.Rounded.SkipNext,
                     contentDescription = "Next",
-                    tint = colors.textSecondary,
-                    modifier = Modifier.size(23.dp)
+                    tint = colors.textPrimary.copy(alpha = 0.88f),
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+        }
+
+        // Razor-thin glowing progress line anchored cleanly at the bottom edge of the capsule
+        Canvas(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp)
+                .height(2.4.dp)
+        ) {
+            val frac = progressProvider().coerceIn(0f, 1f)
+            drawRoundRect(
+                color = Color(0xFFF6F1E7).copy(alpha = 0.10f),
+                topLeft = Offset.Zero,
+                size = Size(size.width, size.height),
+                cornerRadius = CornerRadius(size.height / 2f, size.height / 2f)
+            )
+            if (frac > 0.004f) {
+                drawRoundRect(
+                    brush = Brush.horizontalGradient(listOf(colors.accent, colors.accentSecondary)),
+                    topLeft = Offset.Zero,
+                    size = Size(size.width * frac, size.height),
+                    cornerRadius = CornerRadius(size.height / 2f, size.height / 2f)
                 )
             }
         }
@@ -266,121 +293,119 @@ fun FloatingMiniPlayer(
 }
 
 /**
- * Floating Refractive Spatial Dock with Liquid Mercury Stretching Pill Indicator
- * coupled directly to [HorizontalPager]'s continuous page fraction.
+ * Compact Floating Acoustic Navigation Dock with spring-sliding active pill & bottom soft gradient veil.
  */
 @Composable
 fun FloatingSpatialDock(
-    currentPageFraction: Float,
     selectedTab: MainTab,
     onSelectTab: (MainTab) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = LocalTakamuraColors.current
     val view = LocalView.current
-    val density = LocalDensity.current
-    var rowWidthPx by remember { mutableFloatStateOf(0f) }
+    val tabs = MainTab.entries
+    val selectedIndex = tabs.indexOf(selectedTab).coerceAtLeast(0)
 
-    PrismaticGlassSurface(
+    var dockWidthPx by remember { mutableFloatStateOf(0f) }
+    val animatedIndex by animateFloatAsState(
+        targetValue = selectedIndex.toFloat(),
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioLowBouncy,
+            stiffness = Spring.StiffnessMediumLow
+        ),
+        label = "dockIndicator"
+    )
+
+    Box(
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 20.dp, vertical = 10.dp)
-            .height(64.dp),
-        shape = RoundedCornerShape(32.dp),
-        elevated = true
+            .padding(horizontal = 18.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center
     ) {
-        Box(
+        TactileSurface(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 6.dp, vertical = 6.dp)
-                .onSizeChanged { rowWidthPx = it.width.toFloat() }
+                .fillMaxWidth()
+                .height(58.dp),
+            shape = RoundedCornerShape(29.dp),
+            elevated = true
         ) {
-            // Liquid Mercury Stretching Pill Indicator
-            if (rowWidthPx > 0f) {
-                val tabCount = MainTab.entries.size
-                val slotWidth = rowWidthPx / tabCount
-                val clampedPage = currentPageFraction.coerceIn(0f, (tabCount - 1).toFloat())
-                val baseIdx = clampedPage.toInt()
-                val frac = clampedPage - baseIdx
-                // Stretch width organically mid-swipe like liquid surface tension
-                val stretchExtra = sin(frac * Math.PI).toFloat() * slotWidth * 0.28f
-                val pillX = clampedPage * slotWidth - stretchExtra * 0.5f
-                val pillW = slotWidth + stretchExtra
-
-                Box(
-                    modifier = Modifier
-                        .offset { IntOffset(pillX.roundToInt(), 0) }
-                        .width(with(density) { pillW.toDp() })
-                        .fillMaxHeight()
-                        .clip(RoundedCornerShape(26.dp))
-                        .background(
-                            Brush.horizontalGradient(
-                                listOf(
-                                    colors.accent.copy(alpha = 0.24f),
-                                    colors.accentSecondary.copy(alpha = 0.18f)
-                                )
-                            )
-                        )
-                )
-            }
-
-            Row(
-                modifier = Modifier.fillMaxSize(),
-                verticalAlignment = Alignment.CenterVertically
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 5.dp, vertical = 5.dp)
+                    .onSizeChanged { dockWidthPx = it.width.toFloat() }
             ) {
-                MainTab.entries.forEach { tab ->
-                    val selected = tab == selectedTab
-                    val scale by animateFloatAsState(
-                        targetValue = if (selected) 1.05f else 0.95f,
-                        animationSpec = spring(
-                            dampingRatio = Spring.DampingRatioMediumBouncy,
-                            stiffness = Spring.StiffnessMediumLow
-                        ),
-                        label = "tabScale"
-                    )
-                    val tint by animateColorAsState(
-                        targetValue = if (selected) colors.textPrimary else colors.textSecondary,
-                        label = "tabTint"
-                    )
-                    val iconTint by animateColorAsState(
-                        targetValue = if (selected) colors.accent else colors.textSecondary,
-                        label = "tabIconTint"
-                    )
-
+                if (dockWidthPx > 0f) {
+                    val slotW = dockWidthPx / tabs.size
+                    val offsetX = (slotW * animatedIndex).roundToInt()
                     Box(
                         modifier = Modifier
-                            .weight(1f)
+                            .offset { IntOffset(offsetX, 0) }
+                            .fillMaxWidth(1f / tabs.size)
                             .fillMaxHeight()
-                            .graphicsLayer {
-                                scaleX = scale
-                                scaleY = scale
-                            }
-                            .clip(RoundedCornerShape(26.dp))
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null
-                            ) {
-                                if (!selected) {
-                                    view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                                    onSelectTab(tab)
-                                }
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            .clip(RoundedCornerShape(24.dp))
+                            .background(colors.accent.copy(alpha = 0.16f))
+                            .border(
+                                width = 0.7.dp,
+                                color = colors.accent.copy(alpha = 0.30f),
+                                shape = RoundedCornerShape(24.dp)
+                            )
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    tabs.forEach { tab ->
+                        val isSelected = tab == selectedTab
+                        val contentColor by animateColorAsState(
+                            targetValue = if (isSelected) colors.accent else colors.textSecondary,
+                            animationSpec = spring(stiffness = Spring.StiffnessMedium),
+                            label = "tabColor_${tab.name}"
+                        )
+                        val scale by animateFloatAsState(
+                            targetValue = if (isSelected) 1.04f else 0.96f,
+                            animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+                            label = "tabScale_${tab.name}"
+                        )
+
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .clip(RoundedCornerShape(24.dp))
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null
+                                ) {
+                                    if (!isSelected) {
+                                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                        onSelectTab(tab)
+                                    }
+                                },
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
                             Icon(
                                 imageVector = tab.icon,
                                 contentDescription = tab.label,
-                                tint = iconTint,
-                                modifier = Modifier.size(21.dp)
+                                tint = contentColor,
+                                modifier = Modifier
+                                    .size(21.dp)
+                                    .graphicsLayer {
+                                        scaleX = scale
+                                        scaleY = scale
+                                    }
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
                                 text = tab.label,
-                                color = tint,
+                                color = contentColor,
                                 fontSize = 10.5.sp,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1
                             )
                         }
                     }
@@ -389,5 +414,3 @@ fun FloatingSpatialDock(
         }
     }
 }
-
-private fun sin(rad: Double): Double = kotlin.math.sin(rad)
