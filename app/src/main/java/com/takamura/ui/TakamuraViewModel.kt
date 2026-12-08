@@ -22,6 +22,7 @@ import com.takamura.domain.model.ThemePreset
 import com.takamura.domain.model.Track
 import com.takamura.domain.model.UserPrefs
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -64,11 +65,18 @@ class TakamuraViewModel(private val container: AppContainer) : ViewModel() {
     private val searchQuery = MutableStateFlow("")
     private val permissionFlow = MutableStateFlow(repo.hasAudioPermission())
     private val _paletteState = MutableStateFlow(ArtworkPalette())
+    private val _toastMessage = MutableStateFlow<String?>(null)
 
     val paletteState: StateFlow<ArtworkPalette> = _paletteState.asStateFlow()
+    val toastMessage: StateFlow<String?> = _toastMessage.asStateFlow()
     val playbackState: StateFlow<PlaybackMetaState> = playback.metaState
     val progressState: StateFlow<PlaybackProgressState> = playback.progressState
     val equalizerState: StateFlow<EqualizerState> = fx.state
+    val allFoldersState: StateFlow<List<MusicFolder>> = repo.allFoldersFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = emptyList()
+    )
     val prefsState: StateFlow<UserPrefs> = repo.prefsRepo.prefs.stateIn(
         scope = viewModelScope,
         started = SharingStarted.Eagerly,
@@ -92,7 +100,14 @@ class TakamuraViewModel(private val container: AppContainer) : ViewModel() {
                 }
         }
 
-        // Extract rich warm OLED dynamic palette asynchronously whenever active track changes
+        viewModelScope.launch {
+            repo.prefsRepo.prefs
+                .distinctUntilChangedBy { it.smoothFadeEnabled }
+                .collect { prefs ->
+                    playback.setSmoothFadeEnabled(prefs.smoothFadeEnabled)
+                }
+        }
+
         viewModelScope.launch {
             playback.metaState
                 .distinctUntilChangedBy { "${it.currentTrack?.albumId}_${it.currentTrack?.id}" }
@@ -107,7 +122,6 @@ class TakamuraViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
-    // Isolated from 75ms playback clock ticks -> zero recomposition storm
     val libraryState: StateFlow<LibraryUiState> = combine(
         repo.tracksFlow,
         repo.playlistsFlow,
@@ -180,6 +194,14 @@ class TakamuraViewModel(private val container: AppContainer) : ViewModel() {
             initialValue = LibraryUiState(hasAudioPermission = repo.hasAudioPermission())
         )
 
+    private fun postNotice(msg: String) {
+        viewModelScope.launch {
+            _toastMessage.value = msg
+            delay(2200L)
+            if (_toastMessage.value == msg) _toastMessage.value = null
+        }
+    }
+
     fun checkPermissionOnResume() {
         val wasGranted = permissionFlow.value
         val nowGranted = repo.hasAudioPermission()
@@ -192,7 +214,10 @@ class TakamuraViewModel(private val container: AppContainer) : ViewModel() {
     fun manualRescan() {
         val granted = repo.hasAudioPermission()
         permissionFlow.value = granted
-        if (granted) repo.triggerRescan()
+        if (granted) {
+            repo.triggerRescan()
+            postNotice("Library rescanned")
+        }
     }
 
     fun setSearchQuery(q: String) {
@@ -215,17 +240,26 @@ class TakamuraViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     fun playExternalUri(uri: Uri) = playback.playSingleUri(uri)
-    fun playNext(track: Track) = playback.playNext(track)
-    fun addToQueue(track: Track) = playback.addToQueue(track)
+    fun playNext(track: Track) {
+        playback.playNext(track)
+        postNotice("Queued next: ${track.title}")
+    }
+    fun addToQueue(track: Track) {
+        playback.addToQueue(track)
+        postNotice("Added to queue")
+    }
     fun jumpToQueueIndex(index: Int) = playback.jumpToQueueIndex(index)
     fun removeFromQueue(index: Int) = playback.removeFromQueue(index)
     fun moveQueueItem(fromIndex: Int, toIndex: Int) = playback.moveQueueItem(fromIndex, toIndex)
     fun clearUpcomingQueue() = playback.clearUpcomingQueue()
     fun toggleABLoop() = playback.toggleABLoop()
     fun clearABLoop() = playback.clearABLoop()
+    fun adjustLyricOffsetMs(deltaMs: Long) = playback.adjustLyricOffsetMs(deltaMs)
+    fun resetLyricOffset() = playback.resetLyricOffset()
     fun togglePlayPause() = playback.togglePlayPause()
     fun skipNext() = playback.skipNext()
     fun skipPrevious() = playback.skipPrevious()
+    fun seekByMs(deltaMs: Long) = playback.seekByMs(deltaMs)
 
     fun seekToFraction(fraction: Float) {
         val dur = progressState.value.durationMs
@@ -244,19 +278,53 @@ class TakamuraViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     fun createPlaylist(name: String) = viewModelScope.launch {
-        if (name.isNotBlank()) repo.createPlaylist(name)
+        if (name.isNotBlank()) {
+            repo.createPlaylist(name)
+            postNotice("Created playlist \"$name\"")
+        }
+    }
+
+    fun createPlaylistAndAddTrack(name: String, trackId: Long) = viewModelScope.launch {
+        if (name.isNotBlank()) {
+            repo.createPlaylistAndAddTrack(name, trackId)
+            postNotice("Saved to \"$name\"")
+        }
+    }
+
+    fun renamePlaylist(playlistId: Long, newName: String) = viewModelScope.launch {
+        if (newName.isNotBlank()) {
+            repo.renamePlaylist(playlistId, newName)
+            postNotice("Renamed to \"$newName\"")
+        }
     }
 
     fun deletePlaylist(playlistId: Long) = viewModelScope.launch {
         repo.deletePlaylist(playlistId)
+        postNotice("Playlist deleted")
     }
 
     fun addTrackToPlaylist(playlistId: Long, trackId: Long) = viewModelScope.launch {
         repo.addTrackToPlaylist(playlistId, trackId)
+        postNotice("Added to playlist")
     }
 
     fun removeTrackFromPlaylist(playlistId: Long, trackId: Long) = viewModelScope.launch {
         repo.removeTrackFromPlaylist(playlistId, trackId)
+        postNotice("Removed from playlist")
+    }
+
+    fun exportPlaylistM3u(playlistName: String, tracks: List<Track>) = viewModelScope.launch {
+        val fileName = repo.exportPlaylistM3u(playlistName, tracks)
+        if (fileName != null) {
+            postNotice("Exported Downloads/$fileName")
+        } else {
+            postNotice("Could not export playlist")
+        }
+    }
+
+    fun clearPlayHistory() = viewModelScope.launch {
+        repo.clearPlayHistory()
+        postNotice("Listening history cleared")
     }
 
     // Sound Studio & DSP
@@ -275,7 +343,10 @@ class TakamuraViewModel(private val container: AppContainer) : ViewModel() {
     fun setDefaultStageStyle(style: PlayerStageStyle) = viewModelScope.launch { repo.prefsRepo.setDefaultStageStyle(style) }
     fun setPitchLockedSpeed(enabled: Boolean) = viewModelScope.launch { repo.prefsRepo.setPitchLockedSpeed(enabled) }
     fun setAudioOffload(enabled: Boolean) = viewModelScope.launch { repo.prefsRepo.setAudioOffload(enabled) }
+    fun setSkipSilence(enabled: Boolean) = viewModelScope.launch { repo.prefsRepo.setSkipSilence(enabled) }
+    fun setSmoothFade(enabled: Boolean) = viewModelScope.launch { repo.prefsRepo.setSmoothFade(enabled) }
     fun setMinDurationSec(sec: Int) = viewModelScope.launch { repo.prefsRepo.setMinDurationSec(sec) }
+    fun toggleExcludedFolder(path: String) = viewModelScope.launch { repo.prefsRepo.toggleExcludedFolder(path) }
 
     class Factory(private val container: AppContainer) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")

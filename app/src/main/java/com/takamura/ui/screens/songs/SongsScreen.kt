@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -53,7 +52,6 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -62,11 +60,11 @@ import com.takamura.domain.model.PlaybackMetaState
 import com.takamura.domain.model.SortOrder
 import com.takamura.domain.model.Track
 import com.takamura.ui.LibraryUiState
-import com.takamura.ui.components.TactileSurface
+import com.takamura.ui.components.HairlineDivider
+import com.takamura.ui.components.SumiCard
 import com.takamura.ui.components.TrackRowItem
 import com.takamura.ui.components.bouncingClickable
 import com.takamura.ui.theme.LocalTakamuraColors
-import com.takamura.ui.theme.TakamuraDisplayFont
 import com.takamura.ui.theme.TakamuraMonoFont
 import com.takamura.ui.theme.TakamuraSansFont
 import kotlinx.coroutines.delay
@@ -90,7 +88,7 @@ fun SongsScreen(
     val scope = rememberCoroutineScope()
     val view = LocalView.current
 
-    var quickFilter by remember { mutableIntStateOf(0) } // 0 = All, 1 = Lossless, 2 = Favorites, 3 = Top Played
+    var quickFilter by remember { mutableIntStateOf(0) } // 0 All, 1 Lossless, 2 Loved, 3 Most Played
 
     val tracks = remember(library.filteredTracks, quickFilter) {
         when (quickFilter) {
@@ -105,9 +103,7 @@ fun SongsScreen(
 
     val letterToIndex = remember(tracks) {
         val map = LinkedHashMap<String, Int>()
-        tracks.forEachIndexed { idx, t ->
-            map.putIfAbsent(t.sortLetter, idx)
-        }
+        tracks.forEachIndexed { idx, t -> map.putIfAbsent(t.sortLetter, idx) }
         map
     }
     val letters = remember(letterToIndex) { letterToIndex.keys.toList() }
@@ -118,76 +114,63 @@ fun SongsScreen(
             .fillMaxSize()
             .statusBarsPadding()
     ) {
-        // Editorial Masthead
+        // Minimal Header
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 10.dp),
+                .padding(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 10.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.Bottom
         ) {
-            Column {
-                Text(
-                    text = "CATALOGUE",
-                    color = colors.accent,
-                    fontFamily = TakamuraMonoFont,
-                    fontSize = 9.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.4.sp
-                )
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     text = "Songs",
-                    fontFamily = TakamuraDisplayFont,
-                    fontStyle = FontStyle.Italic,
-                    fontSize = 38.sp,
-                    lineHeight = 40.sp,
-                    color = colors.textPrimary
+                    color = colors.textPrimary,
+                    fontSize = 26.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = (-0.7).sp
+                )
+                Text(
+                    text = "楽曲",
+                    color = colors.textMuted,
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(top = 4.dp)
                 )
             }
             Text(
-                text = "${tracks.size} TRACKS",
+                text = "${tracks.size}",
                 color = colors.textMuted,
                 fontFamily = TakamuraMonoFont,
-                fontSize = 11.sp,
-                modifier = Modifier.padding(bottom = 6.dp)
+                fontSize = 12.sp,
+                modifier = Modifier.padding(bottom = 3.dp)
             )
         }
 
-        // Sleek Tonal Search Bar + Shuffle Button
+        // Crisp Search Bar + Shuffle
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 4.dp),
+                .padding(horizontal = 18.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            TactileSurface(
+            SumiCard(
                 modifier = Modifier
                     .weight(1f)
-                    .height(46.dp),
-                shape = RoundedCornerShape(23.dp),
-                elevated = true
+                    .height(42.dp),
+                shape = RoundedCornerShape(10.dp)
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(horizontal = 15.dp),
+                        .padding(horizontal = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Search,
-                        contentDescription = "Search",
-                        tint = colors.accent,
-                        modifier = Modifier.size(19.dp)
-                    )
-                    Spacer(modifier = Modifier.width(10.dp))
+                    Icon(Icons.Rounded.Search, "Search", tint = colors.textMuted, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(9.dp))
                     Box(modifier = Modifier.weight(1f)) {
                         if (library.searchQuery.isEmpty()) {
-                            Text(
-                                text = "Search tracks, artists, FLAC...",
-                                color = colors.textMuted,
-                                fontSize = 13.5.sp
-                            )
+                            Text("Search tracks, artists, albums, FLAC...", color = colors.textMuted, fontSize = 13.5.sp)
                         }
                         BasicTextField(
                             value = library.searchQuery,
@@ -196,7 +179,7 @@ fun SongsScreen(
                             textStyle = TextStyle(
                                 fontFamily = TakamuraSansFont,
                                 color = colors.textPrimary,
-                                fontSize = 14.sp,
+                                fontSize = 13.8.sp,
                                 fontWeight = FontWeight.Medium
                             ),
                             cursorBrush = SolidColor(colors.accent),
@@ -206,17 +189,12 @@ fun SongsScreen(
                     if (library.searchQuery.isNotEmpty()) {
                         Box(
                             modifier = Modifier
-                                .size(26.dp)
+                                .size(24.dp)
                                 .clip(CircleShape)
                                 .clickable { onSearchChange("") },
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = "Clear search",
-                                tint = colors.textSecondary,
-                                modifier = Modifier.size(16.dp)
-                            )
+                            Icon(Icons.Rounded.Close, "Clear", tint = colors.textSecondary, modifier = Modifier.size(15.dp))
                         }
                     }
                 }
@@ -224,106 +202,90 @@ fun SongsScreen(
 
             Box(
                 modifier = Modifier
-                    .size(46.dp)
-                    .clip(CircleShape)
+                    .size(42.dp)
+                    .clip(RoundedCornerShape(10.dp))
                     .background(colors.accent)
-                    .bouncingClickable(scaleDown = 0.90f) {
-                        if (tracks.isNotEmpty()) {
-                            onPlayTrack(tracks, 0, true)
-                        }
+                    .bouncingClickable {
+                        if (tracks.isNotEmpty()) onPlayTrack(tracks, 0, true)
                     },
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Shuffle,
-                    contentDescription = "Shuffle Songs",
-                    tint = colors.onAccent,
-                    modifier = Modifier.size(20.dp)
-                )
+                Icon(Icons.Rounded.Shuffle, "Shuffle", tint = colors.onAccent, modifier = Modifier.size(19.dp))
             }
         }
 
-        // Quick Filter & Sort Pills
+        // Filter & Sort Strip
         LazyRow(
             modifier = Modifier.fillMaxWidth(),
-            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(7.dp)
         ) {
-            val filters = listOf("All", "Lossless", "Favorites", "Top Played")
-            itemsIndexed(filters) { idx, label ->
-                val selected = quickFilter == idx
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(if (selected) colors.accent else colors.surface)
-                        .border(
-                            width = 0.65.dp,
-                            color = if (selected) colors.accent else colors.hairline,
-                            shape = RoundedCornerShape(50)
+            listOf("All", "Lossless", "Loved", "Most Played").forEachIndexed { idx, label ->
+                item(key = "flt_$idx") {
+                    val selected = quickFilter == idx
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (selected) colors.textPrimary else colors.surface)
+                            .border(0.6.dp, if (selected) colors.textPrimary else colors.hairline, RoundedCornerShape(8.dp))
+                            .bouncingClickable { quickFilter = idx }
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = label,
+                            color = if (selected) Color(0xFF08080A) else colors.textSecondary,
+                            fontSize = 12.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                         )
-                        .bouncingClickable(scaleDown = 0.94f) { quickFilter = idx }
-                        .padding(horizontal = 14.dp, vertical = 7.dp)
-                ) {
-                    Text(
-                        text = label,
-                        color = if (selected) colors.onAccent else colors.textSecondary,
-                        fontSize = 12.sp,
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                    )
+                    }
                 }
             }
 
-            item(key = "sort_divider") {
+            item(key = "div") {
                 Box(
                     modifier = Modifier
-                        .padding(horizontal = 2.dp, vertical = 6.dp)
+                        .padding(horizontal = 2.dp, vertical = 5.dp)
                         .width(1.dp)
-                        .height(18.dp)
+                        .height(16.dp)
                         .background(colors.hairline)
                 )
             }
 
-            items(SortOrder.entries, key = { "sort_${it.name}" }) { order ->
+            items(SortOrder.entries, key = { "srt_${it.name}" }) { order ->
                 val selected = library.sortOrder == order
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(if (selected) colors.accent.copy(alpha = 0.16f) else Color.Transparent)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (selected) colors.accent.copy(alpha = 0.14f) else Color.Transparent)
                         .border(
-                            width = 0.65.dp,
-                            color = if (selected) colors.accent.copy(alpha = 0.45f) else colors.hairline,
-                            shape = RoundedCornerShape(50)
+                            0.6.dp,
+                            if (selected) colors.accent.copy(alpha = 0.5f) else colors.hairline,
+                            RoundedCornerShape(8.dp)
                         )
-                        .bouncingClickable(scaleDown = 0.94f) { onSortChange(order) }
-                        .padding(horizontal = 12.dp, vertical = 7.dp)
+                        .bouncingClickable { onSortChange(order) }
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
                 ) {
                     Text(
                         text = order.label,
                         color = if (selected) colors.accent else colors.textMuted,
                         fontFamily = TakamuraMonoFont,
                         fontSize = 10.5.sp,
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                        fontWeight = FontWeight.Medium
                     )
                 }
             }
         }
 
-        // Tracklist + Serif A-Z Fast Scrubber Rail
+        HairlineDivider()
+
+        // Tracklist + Minimal A-Z Scrubber Rail
         Box(modifier = Modifier.fillMaxSize()) {
             if (tracks.isEmpty()) {
                 Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(bottom = bottomPadding),
+                    modifier = Modifier.fillMaxSize().padding(bottom = bottomPadding),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        text = "No matching tracks found.",
-                        fontFamily = TakamuraDisplayFont,
-                        fontStyle = FontStyle.Italic,
-                        fontSize = 24.sp,
-                        color = colors.textSecondary
-                    )
+                    Text("No matching tracks", color = colors.textMuted, fontSize = 14.sp)
                 }
             } else {
                 LazyColumn(
@@ -332,7 +294,7 @@ fun SongsScreen(
                     contentPadding = PaddingValues(
                         top = 2.dp,
                         bottom = bottomPadding,
-                        end = if (showAlphaRail) 20.dp else 0.dp
+                        end = if (showAlphaRail) 18.dp else 0.dp
                     )
                 ) {
                     itemsIndexed(
@@ -344,6 +306,7 @@ fun SongsScreen(
                             track = track,
                             isCurrent = playback.currentTrack?.id == track.id,
                             isPlaying = playback.isPlaying && playback.currentTrack?.id == track.id,
+                            showDivider = idx < tracks.lastIndex,
                             onClick = { onPlayTrack(tracks, idx, false) },
                             onMoreClick = { onTrackMore(track) },
                             onPlayNext = { onPlayNext(track) },
@@ -357,10 +320,8 @@ fun SongsScreen(
                 Column(
                     modifier = Modifier
                         .align(Alignment.CenterEnd)
-                        .padding(end = 3.dp, bottom = bottomPadding * 0.55f)
-                        .width(22.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(colors.surface.copy(alpha = 0.55f))
+                        .padding(end = 3.dp, bottom = bottomPadding * 0.45f)
+                        .width(20.dp)
                         .pointerInput(letters, letterToIndex) {
                             detectTapGestures { offset ->
                                 val idx = ((offset.y / size.height.coerceAtLeast(1)) * letters.size)
@@ -372,7 +333,7 @@ fun SongsScreen(
                                 letterToIndex[letter]?.let { target ->
                                     scope.launch {
                                         listState.scrollToItem(target)
-                                        delay(550)
+                                        delay(480)
                                         if (activeBubble == letter) activeBubble = null
                                     }
                                 }
@@ -398,7 +359,7 @@ fun SongsScreen(
                                 onDragCancel = { activeBubble = null }
                             )
                         }
-                        .padding(vertical = 6.dp),
+                        .padding(vertical = 4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(1.dp)
                 ) {
@@ -408,36 +369,33 @@ fun SongsScreen(
                             text = letter,
                             color = if (isActive) colors.accent else colors.textMuted,
                             fontFamily = TakamuraMonoFont,
-                            fontSize = 9.sp,
-                            fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium
+                            fontSize = 8.8.sp,
+                            fontWeight = if (isActive) FontWeight.Bold else FontWeight.Normal
                         )
                     }
                 }
             }
 
-            // Warm Editorial Serif Magnifier Bubble
             androidx.compose.animation.AnimatedVisibility(
                 visible = activeBubble != null,
-                enter = fadeIn() + scaleIn(initialScale = 0.78f),
-                exit = fadeOut() + scaleOut(targetScale = 0.78f),
+                enter = fadeIn() + scaleIn(initialScale = 0.8f),
+                exit = fadeOut() + scaleOut(targetScale = 0.8f),
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
-                    .padding(end = 44.dp, bottom = bottomPadding * 0.55f)
+                    .padding(end = 36.dp, bottom = bottomPadding * 0.45f)
             ) {
                 Box(
                     modifier = Modifier
-                        .size(64.dp)
+                        .size(54.dp)
                         .clip(CircleShape)
-                        .background(colors.accent)
-                        .border(1.dp, Color(0x40F6F1E7), CircleShape),
+                        .background(colors.accent),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = activeBubble ?: "",
-                        fontFamily = TakamuraDisplayFont,
-                        fontStyle = FontStyle.Italic,
-                        fontSize = 34.sp,
-                        color = colors.onAccent
+                        color = colors.onAccent,
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.Bold
                     )
                 }
             }

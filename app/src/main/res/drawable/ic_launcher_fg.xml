@@ -1,55 +1,31 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- Outer vinyl micro-groove rings -->
+    <!-- Minimal Japanese architectural vinyl ring -->
     <path
         android:fillColor="#00000000"
-        android:pathData="M54,24 A30,30 0 1,0 54,84 A30,30 0 1,0 54,24 Z"
-        android:strokeWidth="1.6"
-        android:strokeColor="#55F2B866" />
+        android:pathData="M54,28 A26,26 0 1,0 54,80 A26,26 0 1,0 54,28 Z"
+        android:strokeWidth="2.4"
+        android:strokeColor="#FFF8F8FA" />
 
+    <!-- Inner precision groove ring -->
     <path
         android:fillColor="#00000000"
-        android:pathData="M54,31 A23,23 0 1,0 54,77 A23,23 0 1,0 54,31 Z"
+        android:pathData="M54,36 A18,18 0 1,0 54,72 A18,18 0 1,0 54,36 Z"
         android:strokeWidth="1.2"
-        android:strokeColor="#38F6F1E7" />
+        android:strokeColor="#44F8F8FA" />
 
-    <!-- Signature warm gold Vinyl / Editorial T emblem -->
-    <path android:pathData="M54,37 A17,17 0 1,0 54,71 A17,17 0 1,0 54,37 Z">
-        <aapt:attr name="android:fillColor">
-            <gradient
-                android:endX="71"
-                android:endY="71"
-                android:startX="37"
-                android:startY="37"
-                android:type="linear">
-                <item android:color="#FFF7D49A" android:offset="0.0" />
-                <item android:color="#FFF2B866" android:offset="0.5" />
-                <item android:color="#FFD97757" android:offset="1.0" />
-            </gradient>
-        </aapt:attr>
-    </path>
-
-    <!-- Stylized Hi-Fi Spindle & Tonearm Cutout -->
+    <!-- Japanese Vermilion (Shu-iro) Hanko Center Seal -->
     <path
-        android:fillColor="#FF0C0A08"
-        android:pathData="M45.5,46.5 L62.5,46.5 L62.5,50.5 L56.2,50.5 L56.2,63.5 L51.8,63.5 L51.8,50.5 L45.5,50.5 Z" />
+        android:fillColor="#FFE63946"
+        android:pathData="M54,46.5 A7.5,7.5 0 1,0 54,61.5 A7.5,7.5 0 1,0 54,46.5 Z" />
 
-    <!-- Brushed Tonearm Accent -->
+    <!-- Precision center spindle dot -->
     <path
-        android:fillColor="#00000000"
-        android:pathData="M75,30 L75,49 L66.5,58.5"
-        android:strokeWidth="2.8"
-        android:strokeColor="#FFF6F1E7"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round" />
-
-    <path
-        android:fillColor="#FFF2B866"
-        android:pathData="M75,27.5 A3.5,3.5 0 1,0 75,34.5 A3.5,3.5 0 1,0 75,27.5 Z" />
+        android:fillColor="#FF08080A"
+        android:pathData="M54,51.8 A2.2,2.2 0 1,0 54,56.2 A2.2,2.2 0 1,0 54,51.8 Z" />
 </vector>

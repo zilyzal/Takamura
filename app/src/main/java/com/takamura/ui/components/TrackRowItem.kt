@@ -29,16 +29,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
-import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.QueuePlayNext
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
@@ -56,7 +54,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -65,15 +62,13 @@ import com.takamura.domain.model.Playlist
 import com.takamura.domain.model.Track
 import com.takamura.domain.model.formatDuration
 import com.takamura.ui.theme.LocalTakamuraColors
-import com.takamura.ui.theme.TakamuraDisplayFont
 import com.takamura.ui.theme.TakamuraMonoFont
 import kotlinx.coroutines.launch
 
 /**
- * Frameless Editorial Track Row:
- * - Zero box-spam — breathing warm spacing, crisp artwork, tabular JetBrains Mono duration/index
- * - Swipe right to Queue Next with warm haptic & amber reveal
- * - HeartBurstButton + subtle active spectrum overlay
+ * Clean Frameless Japanese Minimalist Track Row:
+ * - Crisp 48dp artwork (9dp corners), clean typography, optional mono index, subtle inset hairline
+ * - Swipe right to Queue Next
  */
 @Composable
 fun TrackRowItem(
@@ -86,6 +81,7 @@ fun TrackRowItem(
     onToggleFavorite: () -> Unit,
     indexLabel: String? = null,
     showArtwork: Boolean = true,
+    showDivider: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val colors = LocalTakamuraColors.current
@@ -94,200 +90,188 @@ fun TrackRowItem(
     val swipeOffset = remember { Animatable(0f) }
 
     val rowBg by animateColorAsState(
-        targetValue = if (isCurrent) colors.accent.copy(alpha = 0.11f) else Color.Transparent,
+        targetValue = if (isCurrent) colors.accent.copy(alpha = 0.08f) else Color.Transparent,
         animationSpec = spring(stiffness = Spring.StiffnessMedium),
         label = "rowHighlight"
     )
 
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 1.dp)
-            .clip(RoundedCornerShape(18.dp))
-    ) {
-        if (swipeOffset.value > 6f) {
+    Column(modifier = modifier.fillMaxWidth()) {
+        Box(modifier = Modifier.fillMaxWidth()) {
+            if (swipeOffset.value > 6f) {
+                Row(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .background(colors.accent.copy(alpha = 0.16f))
+                        .padding(start = 20.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.QueuePlayNext,
+                        contentDescription = "Play Next",
+                        tint = colors.accent,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Play Next",
+                        color = colors.accent,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+
             Row(
                 modifier = Modifier
-                    .matchParentSize()
-                    .background(colors.accent.copy(alpha = 0.22f))
-                    .padding(start = 18.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.QueuePlayNext,
-                    contentDescription = "Play Next",
-                    tint = colors.accent,
-                    modifier = Modifier.size(20.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = "Up Next",
-                    color = colors.accent,
-                    fontSize = 12.5.sp,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-        }
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .graphicsLayer { translationX = swipeOffset.value }
-                .clip(RoundedCornerShape(18.dp))
-                .background(rowBg)
-                .pointerInput(track.id) {
-                    detectHorizontalDragGestures(
-                        onHorizontalDrag = { change, delta ->
-                            val next = (swipeOffset.value + delta).coerceIn(0f, 160f)
-                            if (next > 0f) {
-                                change.consume()
-                                scope.launch { swipeOffset.snapTo(next) }
+                    .fillMaxWidth()
+                    .graphicsLayer { translationX = swipeOffset.value }
+                    .background(rowBg)
+                    .pointerInput(track.id) {
+                        detectHorizontalDragGestures(
+                            onHorizontalDrag = { change, delta ->
+                                val next = (swipeOffset.value + delta).coerceIn(0f, 150f)
+                                if (next > 0f) {
+                                    change.consume()
+                                    scope.launch { swipeOffset.snapTo(next) }
+                                }
+                            },
+                            onDragEnd = {
+                                if (swipeOffset.value > 78f) {
+                                    view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                                    onPlayNext()
+                                }
+                                scope.launch { swipeOffset.animateTo(0f, spring(dampingRatio = Spring.DampingRatioNoBouncy)) }
+                            },
+                            onDragCancel = {
+                                scope.launch { swipeOffset.animateTo(0f, spring()) }
                             }
-                        },
-                        onDragEnd = {
-                            if (swipeOffset.value > 82f) {
-                                view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                                onPlayNext()
-                            }
-                            scope.launch {
-                                swipeOffset.animateTo(
-                                    0f,
-                                    spring(dampingRatio = Spring.DampingRatioMediumBouncy)
-                                )
-                            }
-                        },
-                        onDragCancel = {
-                            scope.launch { swipeOffset.animateTo(0f, spring()) }
-                        }
-                    )
-                }
-                .clickable {
-                    view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                    onClick()
-                }
-                .padding(horizontal = 10.dp, vertical = 9.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (indexLabel != null) {
-                Box(
-                    modifier = Modifier.width(28.dp),
-                    contentAlignment = Alignment.CenterStart
-                ) {
-                    if (isCurrent) {
-                        AnimatedSpectrumBars(isPlaying = isPlaying, color = colors.accent)
-                    } else {
-                        Text(
-                            text = indexLabel,
-                            color = colors.textMuted,
-                            fontFamily = TakamuraMonoFont,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium
                         )
                     }
-                }
-            }
-
-            if (showArtwork) {
-                Box(modifier = Modifier.size(50.dp), contentAlignment = Alignment.Center) {
-                    AlbumArtImage(
-                        albumId = track.albumId,
-                        trackId = track.id,
-                        trackUri = track.contentUri,
-                        artworkUri = track.artworkUri,
-                        filePath = track.filePath,
-                        contentDescription = track.title,
-                        cornerRadius = 13.dp,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                    if (isCurrent) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .clip(RoundedCornerShape(13.dp))
-                                .background(Color.Black.copy(alpha = 0.56f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            AnimatedSpectrumBars(isPlaying = isPlaying, color = colors.accent)
-                        }
+                    .clickable {
+                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                        onClick()
                     }
-                }
-                Spacer(modifier = Modifier.width(13.dp))
-            }
-
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = track.title,
-                    color = if (isCurrent) colors.accent else colors.textPrimary,
-                    fontSize = 14.8.sp,
-                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(modifier = Modifier.height(3.dp))
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    if (track.isLossless) {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(colors.emerald.copy(alpha = 0.14f))
-                                .border(0.6.dp, colors.emerald.copy(alpha = 0.35f), RoundedCornerShape(4.dp))
-                                .padding(horizontal = 4.5.dp, vertical = 1.dp)
-                        ) {
+                    .padding(horizontal = 18.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (indexLabel != null) {
+                    Box(modifier = Modifier.width(28.dp), contentAlignment = Alignment.CenterStart) {
+                        if (isCurrent) {
+                            AnimatedSpectrumBars(isPlaying = isPlaying, color = colors.accent)
+                        } else {
                             Text(
-                                text = track.codecLabel,
-                                color = colors.emerald,
+                                text = indexLabel,
+                                color = colors.textMuted,
                                 fontFamily = TakamuraMonoFont,
-                                fontSize = 8.5.sp,
-                                fontWeight = FontWeight.Bold
+                                fontSize = 11.5.sp
                             )
                         }
                     }
+                }
+
+                if (showArtwork) {
+                    Box(modifier = Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                        AlbumArtImage(
+                            albumId = track.albumId,
+                            trackId = track.id,
+                            trackUri = track.contentUri,
+                            artworkUri = track.artworkUri,
+                            filePath = track.filePath,
+                            contentDescription = track.title,
+                            cornerRadius = 9.dp,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                        if (isCurrent) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .background(Color.Black.copy(alpha = 0.58f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                AnimatedSpectrumBars(isPlaying = isPlaying, color = colors.accent)
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(13.dp))
+                }
+
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = track.artist,
-                        color = colors.textSecondary,
-                        fontSize = 12.3.sp,
+                        text = track.title,
+                        color = if (isCurrent) colors.accent else colors.textPrimary,
+                        fontSize = 14.5.sp,
+                        fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.SemiBold,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
+                        overflow = TextOverflow.Ellipsis
                     )
-                    Text(
-                        text = "· ${formatDuration(track.durationMs)}",
-                        color = colors.textMuted,
-                        fontFamily = TakamuraMonoFont,
-                        fontSize = 11.2.sp,
-                        maxLines = 1
+                    Spacer(modifier = Modifier.height(2.5.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        if (track.isLossless) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(3.dp))
+                                    .background(colors.emerald.copy(alpha = 0.14f))
+                                    .padding(horizontal = 4.dp, vertical = 1.dp)
+                            ) {
+                                Text(
+                                    text = track.codecLabel,
+                                    color = colors.emerald,
+                                    fontFamily = TakamuraMonoFont,
+                                    fontSize = 8.5.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                        Text(
+                            text = track.artist,
+                            color = colors.textSecondary,
+                            fontSize = 12.2.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        Text(
+                            text = formatDuration(track.durationMs),
+                            color = colors.textMuted,
+                            fontFamily = TakamuraMonoFont,
+                            fontSize = 11.sp,
+                            maxLines = 1
+                        )
+                    }
+                }
+
+                HeartBurstButton(
+                    isFavorite = track.isFavorite,
+                    onClick = onToggleFavorite,
+                    iconSize = 17.dp
+                )
+
+                Box(
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(CircleShape)
+                        .clickable {
+                            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                            onMoreClick()
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.MoreVert,
+                        contentDescription = "Options",
+                        tint = colors.textMuted,
+                        modifier = Modifier.size(18.dp)
                     )
                 }
             }
+        }
 
-            Spacer(modifier = Modifier.width(4.dp))
-
-            HeartBurstButton(
-                isFavorite = track.isFavorite,
-                onClick = onToggleFavorite,
-                iconSize = 18.dp
-            )
-
-            Box(
-                modifier = Modifier
-                    .size(34.dp)
-                    .clip(CircleShape)
-                    .clickable {
-                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                        onMoreClick()
-                    },
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.MoreHoriz,
-                    contentDescription = "Track options",
-                    tint = colors.textMuted,
-                    modifier = Modifier.size(19.dp)
-                )
-            }
+        if (showDivider) {
+            HairlineDivider(modifier = Modifier.padding(start = if (showArtwork) 79.dp else 46.dp, end = 18.dp))
         }
     }
 }
@@ -303,7 +287,8 @@ fun TrackOptionsBottomSheet(
     onToggleFavorite: () -> Unit,
     onInspectAudio: () -> Unit,
     onAddToPlaylist: (Long) -> Unit,
-    onCreatePlaylistAndAdd: (String) -> Unit
+    onCreatePlaylistAndAdd: (String) -> Unit,
+    onRemoveFromCurrentPlaylist: (() -> Unit)? = null
 ) {
     val colors = LocalTakamuraColors.current
     var showPlaylistPicker by remember { mutableStateOf(false) }
@@ -314,7 +299,7 @@ fun TrackOptionsBottomSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(horizontal = 22.dp, vertical = 8.dp)
+                .padding(horizontal = 20.dp, vertical = 6.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -327,15 +312,15 @@ fun TrackOptionsBottomSheet(
                     artworkUri = track.artworkUri,
                     filePath = track.filePath,
                     contentDescription = track.title,
-                    cornerRadius = 16.dp,
-                    modifier = Modifier.size(58.dp)
+                    cornerRadius = 10.dp,
+                    modifier = Modifier.size(52.dp)
                 )
-                Spacer(modifier = Modifier.width(14.dp))
+                Spacer(modifier = Modifier.width(13.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = track.title,
                         color = colors.textPrimary,
-                        fontSize = 16.5.sp,
+                        fontSize = 15.5.sp,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -347,50 +332,53 @@ fun TrackOptionsBottomSheet(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Spacer(modifier = Modifier.height(3.dp))
                     Text(
                         text = "${track.formatBadge} · ${track.sizeMbLabel}",
-                        color = if (track.isLossless) colors.emerald else colors.accent,
+                        color = if (track.isLossless) colors.emerald else colors.textMuted,
                         fontFamily = TakamuraMonoFont,
-                        fontSize = 10.5.sp,
-                        fontWeight = FontWeight.SemiBold
+                        fontSize = 10.sp
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
-            HorizontalDivider(color = colors.hairline)
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(14.dp))
+            HairlineDivider()
+            Spacer(modifier = Modifier.height(6.dp))
 
             if (!showPlaylistPicker) {
                 OptionActionRow(Icons.Rounded.PlayArrow, "Play Now", colors.accent) {
                     onPlayNow(); onDismiss()
                 }
-                OptionActionRow(Icons.Rounded.QueuePlayNext, "Play Next in Queue", colors.textPrimary) {
+                OptionActionRow(Icons.Rounded.QueuePlayNext, "Play Next", colors.textPrimary) {
                     onPlayNext(); onDismiss()
                 }
-                OptionActionRow(Icons.AutoMirrored.Rounded.QueueMusic, "Add to End of Queue", colors.textPrimary) {
+                OptionActionRow(Icons.AutoMirrored.Rounded.QueueMusic, "Add to Queue", colors.textPrimary) {
                     onAddToQueue(); onDismiss()
                 }
                 OptionActionRow(
                     if (track.isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                    if (track.isFavorite) "Remove from Favorites" else "Add to Favorites",
-                    if (track.isFavorite) colors.rose else colors.textPrimary
+                    if (track.isFavorite) "Remove from Loved" else "Add to Loved",
+                    if (track.isFavorite) colors.shuRed else colors.textPrimary
                 ) {
                     onToggleFavorite(); onDismiss()
                 }
                 OptionActionRow(Icons.AutoMirrored.Rounded.PlaylistAdd, "Add to Playlist", colors.textPrimary) {
                     showPlaylistPicker = true
                 }
-                OptionActionRow(Icons.Rounded.Info, "Audio Signal & File Details", colors.accentSecondary) {
+                if (onRemoveFromCurrentPlaylist != null) {
+                    OptionActionRow(Icons.Rounded.DeleteOutline, "Remove from This Playlist", colors.shuRed) {
+                        onRemoveFromCurrentPlaylist(); onDismiss()
+                    }
+                }
+                OptionActionRow(Icons.Rounded.Info, "Audio Signal & File Info", colors.textSecondary) {
                     onDismiss()
                     onInspectAudio()
                 }
             } else {
                 Text(
                     text = "Add to Playlist",
-                    fontFamily = TakamuraDisplayFont,
-                    fontSize = 26.sp,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold,
                     color = colors.textPrimary
                 )
                 Spacer(modifier = Modifier.height(10.dp))
@@ -405,7 +393,7 @@ fun TrackOptionsBottomSheet(
                         onValueChange = { newPlaylistName = it },
                         placeholder = { Text("New playlist name", color = colors.textMuted, fontSize = 13.sp) },
                         singleLine = true,
-                        shape = RoundedCornerShape(16.dp),
+                        shape = RoundedCornerShape(12.dp),
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = colors.accent,
                             unfocusedBorderColor = colors.hairline,
@@ -418,7 +406,7 @@ fun TrackOptionsBottomSheet(
                     Box(
                         modifier = Modifier
                             .size(50.dp)
-                            .clip(RoundedCornerShape(16.dp))
+                            .clip(RoundedCornerShape(12.dp))
                             .background(colors.accent)
                             .bouncingClickable {
                                 if (newPlaylistName.isNotBlank()) {
@@ -432,11 +420,11 @@ fun TrackOptionsBottomSheet(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(10.dp))
 
                 if (playlists.isEmpty()) {
                     Text(
-                        text = "No playlists yet — name one above to create it.",
+                        text = "No playlists yet — enter a name above to create & add.",
                         color = colors.textSecondary,
                         fontSize = 13.sp,
                         modifier = Modifier.padding(vertical = 10.dp)
@@ -449,14 +437,14 @@ fun TrackOptionsBottomSheet(
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         items(playlists, key = { it.id }) { pl ->
-                            TactileSurface(
+                            SumiCard(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable {
                                         onAddToPlaylist(pl.id)
                                         onDismiss()
                                     },
-                                shape = RoundedCornerShape(16.dp)
+                                shape = RoundedCornerShape(12.dp)
                             ) {
                                 Row(
                                     modifier = Modifier
@@ -465,15 +453,10 @@ fun TrackOptionsBottomSheet(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
+                                    Text(pl.name, color = colors.textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                                     Text(
-                                        text = pl.name,
-                                        color = colors.textPrimary,
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = 14.5.sp
-                                    )
-                                    Text(
-                                        text = "${pl.trackIds.size} tracks",
-                                        color = colors.textSecondary,
+                                        text = "${pl.trackIds.size}",
+                                        color = colors.textMuted,
                                         fontFamily = TakamuraMonoFont,
                                         fontSize = 11.5.sp
                                     )
@@ -484,14 +467,11 @@ fun TrackOptionsBottomSheet(
                 }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(12.dp))
         }
     }
 }
 
-/**
- * Audiophile Signal & File Telemetry Inspector Sheet.
- */
 @Composable
 fun AudioInspectorSheet(
     track: Track,
@@ -503,80 +483,50 @@ fun AudioInspectorSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(horizontal = 22.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+                .padding(horizontal = 20.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(colors.accent.copy(alpha = 0.16f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.GraphicEq,
-                        contentDescription = null,
-                        tint = colors.accent,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.width(12.dp))
-                Column {
-                    Text(
-                        text = "Signal Inspector",
-                        fontFamily = TakamuraDisplayFont,
-                        fontStyle = FontStyle.Italic,
-                        fontSize = 28.sp,
-                        color = colors.textPrimary
-                    )
-                    Text(
-                        text = if (track.isLossless) "MASTER LOSSLESS AUDIO STREAM" else "LOCAL AUDIO TELEMETRY",
-                        fontFamily = TakamuraMonoFont,
-                        fontSize = 10.sp,
-                        color = if (track.isLossless) colors.emerald else colors.accent,
-                        letterSpacing = 1.sp
-                    )
-                }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(colors.accent))
+                Text(
+                    text = "SIGNAL INSPECTOR · 音響情報",
+                    color = colors.textSecondary,
+                    fontFamily = TakamuraMonoFont,
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.2.sp
+                )
             }
 
-            TactileSurface(
+            SumiCard(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(22.dp),
+                shape = RoundedCornerShape(14.dp),
                 elevated = true
             ) {
                 Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(11.dp)
+                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     InspectorRow("TITLE", track.title)
                     InspectorRow("ARTIST", track.artist)
                     InspectorRow("ALBUM", track.album)
-                    HorizontalDivider(color = colors.hairline)
-                    InspectorRow("CODEC", "${track.codecLabel} (${if (track.isLossless) "Lossless" else "Compressed"})")
+                    HairlineDivider()
+                    InspectorRow("CODEC", "${track.codecLabel} · ${if (track.isLossless) "Lossless" else "Lossy"}")
                     InspectorRow("BITRATE", if (track.bitrateKbps > 0) "${track.bitrateKbps} kbps" else "Variable")
-                    InspectorRow("DURATION", formatDuration(track.durationMs))
-                    InspectorRow("FILE SIZE", track.sizeMbLabel)
+                    InspectorRow("LENGTH", formatDuration(track.durationMs))
+                    InspectorRow("SIZE", track.sizeMbLabel)
                     InspectorRow("YEAR", if (track.year > 0) track.year.toString() else "—")
-                    InspectorRow("PLAYS", "${track.playCount} sessions")
-                    HorizontalDivider(color = colors.hairline)
+                    InspectorRow("PLAYS", "${track.playCount}")
+                    HairlineDivider()
                     InspectorRow("FOLDER", track.folderName)
                     if (track.filePath.isNotBlank()) {
                         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text(
-                                text = "PATH",
-                                color = colors.textMuted,
-                                fontFamily = TakamuraMonoFont,
-                                fontSize = 10.sp,
-                                letterSpacing = 0.8.sp
-                            )
+                            Text("PATH", color = colors.textMuted, fontFamily = TakamuraMonoFont, fontSize = 10.sp)
                             Text(
                                 text = track.filePath,
                                 color = colors.textSecondary,
                                 fontFamily = TakamuraMonoFont,
-                                fontSize = 11.sp,
+                                fontSize = 10.5.sp,
                                 maxLines = 3,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -584,7 +534,6 @@ fun AudioInspectorSheet(
                     }
                 }
             }
-
             Spacer(modifier = Modifier.height(10.dp))
         }
     }
@@ -598,19 +547,13 @@ private fun InspectorRow(label: String, value: String) {
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(
-            text = label,
-            color = colors.textMuted,
-            fontFamily = TakamuraMonoFont,
-            fontSize = 10.5.sp,
-            letterSpacing = 0.8.sp
-        )
+        Text(label, color = colors.textMuted, fontFamily = TakamuraMonoFont, fontSize = 10.sp, letterSpacing = 0.8.sp)
         Spacer(modifier = Modifier.width(16.dp))
         Text(
             text = value,
             color = colors.textPrimary,
             fontSize = 13.sp,
-            fontWeight = FontWeight.SemiBold,
+            fontWeight = FontWeight.Medium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -628,21 +571,16 @@ private fun OptionActionRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(10.dp))
             .clickable {
                 view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                 onClick()
             }
-            .padding(horizontal = 8.dp, vertical = 13.dp),
+            .padding(horizontal = 6.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(imageVector = icon, contentDescription = label, tint = tint, modifier = Modifier.size(21.dp))
-        Spacer(modifier = Modifier.width(15.dp))
-        Text(
-            text = label,
-            color = tint,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.SemiBold
-        )
+        Icon(imageVector = icon, contentDescription = label, tint = tint, modifier = Modifier.size(20.dp))
+        Spacer(modifier = Modifier.width(14.dp))
+        Text(text = label, color = tint, fontSize = 14.5.sp, fontWeight = FontWeight.Medium)
     }
 }

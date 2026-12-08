@@ -20,17 +20,21 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.FolderOff
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -39,21 +43,22 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.takamura.domain.model.PlayerStageStyle
 import com.takamura.domain.model.ThemePreset
 import com.takamura.domain.model.UserPrefs
 import com.takamura.ui.LibraryUiState
 import com.takamura.ui.TakamuraViewModel
-import com.takamura.ui.components.TactileSurface
+import com.takamura.ui.components.HairlineDivider
+import com.takamura.ui.components.SumiCard
+import com.takamura.ui.components.TakamuraBottomSheet
 import com.takamura.ui.components.TakamuraSwitch
 import com.takamura.ui.components.bouncingClickable
 import com.takamura.ui.theme.LocalTakamuraColors
-import com.takamura.ui.theme.TakamuraDisplayFont
 import com.takamura.ui.theme.TakamuraMonoFont
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -66,6 +71,8 @@ fun SettingsScreen(
 ) {
     val colors = LocalTakamuraColors.current
     val view = LocalView.current
+    val allFolders by viewModel.allFoldersState.collectAsStateWithLifecycle()
+    var showFolderManager by remember { mutableStateOf(false) }
     var backProgress by remember { mutableFloatStateOf(0f) }
 
     PredictiveBackHandler { progress ->
@@ -89,150 +96,69 @@ fun SettingsScreen(
                 scaleY = s
                 alpha = 1f - backProgress * 0.25f
             },
-        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 54.dp),
+        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 52.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // Editorial Header
         item(key = "settings_header") {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                TactileSurface(
+                SumiCard(
                     modifier = Modifier
-                        .size(44.dp)
+                        .size(40.dp)
                         .bouncingClickable(onClick = onBack),
-                    shape = CircleShape,
-                    elevated = true
+                    shape = CircleShape
                 ) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = "Back",
-                            tint = colors.textPrimary,
-                            modifier = Modifier.size(20.dp)
-                        )
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = colors.textPrimary, modifier = Modifier.size(19.dp))
                     }
                 }
-                Spacer(modifier = Modifier.width(14.dp))
+                Spacer(Modifier.width(14.dp))
                 Column {
-                    Text(
-                        text = "ATELIER & ENGINE",
-                        color = colors.accent,
-                        fontFamily = TakamuraMonoFont,
-                        fontSize = 9.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.4.sp
-                    )
-                    Text(
-                        text = "Preferences",
-                        fontFamily = TakamuraDisplayFont,
-                        fontStyle = FontStyle.Italic,
-                        fontSize = 34.sp,
-                        lineHeight = 36.sp,
-                        color = colors.textPrimary
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                        Text("Settings", color = colors.textPrimary, fontSize = 24.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.6).sp)
+                        Text("設定", color = colors.textMuted, fontSize = 12.sp, modifier = Modifier.padding(top = 2.dp))
+                    }
+                    Text("TAKAMURA v4.0 SUMI · ANDROID 17 · 120HZ", color = colors.textMuted, fontFamily = TakamuraMonoFont, fontSize = 10.sp)
                 }
             }
         }
 
-        // 1. Live 6-Theme Visual Atelier Picker
-        item(key = "theme_atelier") {
-            TactileSurface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(26.dp),
-                elevated = true
-            ) {
-                Column(
-                    modifier = Modifier.padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Text(
-                        text = "COLOR ATMOSPHERE",
-                        color = colors.accent,
-                        fontFamily = TakamuraMonoFont,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.2.sp
-                    )
-                    val rows = ThemePreset.entries.chunked(2)
-                    rows.forEach { pair ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
+        // 1. 6 Authentic Japanese Colorways
+        item(key = "colorways_card") {
+            SumiCard(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    SettingsSectionTitle("COLORWAY", "色彩")
+                    ThemePreset.entries.chunked(2).forEach { pair ->
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             pair.forEach { preset ->
                                 val selected = prefs.themePreset == preset
-                                ThemeSwatchCard(
-                                    preset = preset,
-                                    selected = selected,
-                                    onClick = { viewModel.setThemePreset(preset) },
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // 2. Default Now Playing Visual Stage Picker
-        item(key = "stage_style_picker") {
-            TactileSurface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(26.dp),
-                elevated = true
-            ) {
-                Column(
-                    modifier = Modifier.padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Text(
-                        text = "NOW PLAYING STAGE",
-                        color = colors.accent,
-                        fontFamily = TakamuraMonoFont,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.2.sp
-                    )
-                    PlayerStageStyle.entries.forEach { style ->
-                        val selected = prefs.defaultStageStyle == style
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(if (selected) colors.accent.copy(alpha = 0.14f) else colors.subtleSurface)
-                                .border(
-                                    width = if (selected) 1.dp else 0.5.dp,
-                                    color = if (selected) colors.accent.copy(alpha = 0.55f) else colors.hairline,
-                                    shape = RoundedCornerShape(16.dp)
-                                )
-                                .bouncingClickable(scaleDown = 0.97f) {
-                                    viewModel.setDefaultStageStyle(style)
-                                }
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = style.label,
-                                    color = if (selected) colors.accent else colors.textPrimary,
-                                    fontSize = 14.5.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Text(
-                                    text = style.subtitle,
-                                    color = colors.textSecondary,
-                                    fontSize = 12.sp
-                                )
-                            }
-                            if (selected) {
-                                Box(
+                                Column(
                                     modifier = Modifier
-                                        .size(24.dp)
-                                        .clip(CircleShape)
-                                        .background(colors.accent),
-                                    contentAlignment = Alignment.Center
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(if (selected) colors.surfaceElevated else colors.background)
+                                        .border(
+                                            width = if (selected) 1.dp else 0.5.dp,
+                                            color = if (selected) preset.primaryPreview else colors.hairline,
+                                            shape = RoundedCornerShape(10.dp)
+                                        )
+                                        .bouncingClickable { viewModel.setThemePreset(preset) }
+                                        .padding(11.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    Icon(Icons.Rounded.Check, null, tint = colors.onAccent, modifier = Modifier.size(15.dp))
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            Box(Modifier.size(12.dp).clip(CircleShape).background(preset.primaryPreview))
+                                            Text(preset.jpLabel, color = colors.textMuted, fontSize = 10.5.sp)
+                                        }
+                                        if (selected) {
+                                            Icon(Icons.Rounded.Check, null, tint = preset.primaryPreview, modifier = Modifier.size(15.dp))
+                                        }
+                                    }
+                                    Text(preset.label, color = colors.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                                 }
                             }
                         }
@@ -241,136 +167,28 @@ fun SettingsScreen(
             }
         }
 
-        // 3. Display & 120Hz Motion
-        item(key = "display_motion_card") {
-            TactileSurface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(26.dp),
-                elevated = true
-            ) {
-                Column(
-                    modifier = Modifier.padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-                    Text(
-                        text = "DISPLAY & 120HZ MOTION",
-                        color = colors.accent,
-                        fontFamily = TakamuraMonoFont,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.2.sp
-                    )
+        // 2. Display & Player View
+        item(key = "display_card") {
+            SumiCard(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    SettingsSectionTitle("DISPLAY & MOTION", "表示")
 
-                    SettingToggleRow(
-                        title = "True AMOLED Black (#000000)",
-                        subtitle = "Pure pixel-off canvas for Redmi Note 14S AMOLED",
-                        checked = prefs.amoledBlack,
-                        onCheckedChange = { viewModel.setAmoledBlack(it) }
-                    )
-                    SettingToggleRow(
-                        title = "Blurred Artwork Atmosphere",
-                        subtitle = "Pre-blurred cover art wash with organic drift & film dithering",
-                        checked = prefs.fluidShaderEnabled,
-                        onCheckedChange = { viewModel.setFluidShader(it) }
-                    )
-                    SettingToggleRow(
-                        title = "Harmonic Wave Scrubber",
-                        subtitle = "Flowing waveform seekbar with A–B loop brackets",
-                        checked = prefs.wavySeekbarEnabled,
-                        onCheckedChange = { viewModel.setWavySeekbar(it) }
-                    )
-                }
-            }
-        }
-
-        // 4. Audio Engine & DSP
-        item(key = "audio_dsp_card") {
-            TactileSurface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(26.dp),
-                elevated = true
-            ) {
-                Column(
-                    modifier = Modifier.padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-                    Text(
-                        text = "AUDIO ENGINE & DSP",
-                        color = colors.accentSecondary,
-                        fontFamily = TakamuraMonoFont,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.2.sp
-                    )
-                    SettingToggleRow(
-                        title = "Pitch-Locked Speed Control",
-                        subtitle = "Preserve natural vocal pitch across 0.75×–2.0× speeds",
-                        checked = prefs.pitchLockedSpeed,
-                        onCheckedChange = { viewModel.setPitchLockedSpeed(it) }
-                    )
-                    SettingToggleRow(
-                        title = "Hardware Audio Offload",
-                        subtitle = "Ultra-low power DSP decode (disables software EQ when active)",
-                        checked = prefs.audioOffloadEnabled,
-                        onCheckedChange = { viewModel.setAudioOffload(it) }
-                    )
-                }
-            }
-        }
-
-        // 5. Library Scanner
-        item(key = "library_scanner_card") {
-            TactileSurface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(26.dp),
-                elevated = true
-            ) {
-                Column(
-                    modifier = Modifier.padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    Text(
-                        text = "LOCAL LIBRARY SCANNER",
-                        color = colors.emerald,
-                        fontFamily = TakamuraMonoFont,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.2.sp
-                    )
-
-                    Text(
-                        text = "Minimum Track Length Filter",
-                        color = colors.textPrimary,
-                        fontSize = 14.5.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        listOf(0, 15, 20, 30, 60).forEach { sec ->
-                            val selected = prefs.minDurationSec == sec
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        PlayerStageStyle.entries.forEach { style ->
+                            val selected = prefs.defaultStageStyle == style
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(if (selected) colors.accent else colors.subtleSurface)
-                                    .border(
-                                        0.7.dp,
-                                        if (selected) colors.accent else colors.hairline,
-                                        RoundedCornerShape(14.dp)
-                                    )
-                                    .clickable {
-                                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                                        viewModel.setMinDurationSec(sec)
-                                    }
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (selected) colors.textPrimary else colors.background)
+                                    .border(0.6.dp, if (selected) colors.textPrimary else colors.hairline, RoundedCornerShape(10.dp))
+                                    .bouncingClickable { viewModel.setDefaultStageStyle(style) }
                                     .padding(vertical = 10.dp),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
-                                    text = if (sec == 0) "All" else "${sec}s",
-                                    color = if (selected) colors.onAccent else colors.textSecondary,
-                                    fontFamily = TakamuraMonoFont,
+                                    text = "${style.label} · ${style.jpLabel}",
+                                    color = if (selected) Color(0xFF08080A) else colors.textSecondary,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold
                                 )
@@ -378,124 +196,214 @@ fun SettingsScreen(
                         }
                     }
 
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(46.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(colors.accent.copy(alpha = 0.14f))
-                            .border(0.8.dp, colors.accent.copy(alpha = 0.38f), RoundedCornerShape(16.dp))
-                            .bouncingClickable { viewModel.manualRescan() },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Icon(Icons.Rounded.Refresh, null, tint = colors.accent, modifier = Modifier.size(18.dp))
-                            Text(
-                                text = "Rescan Device Storage (${library.allTracks.size} tracks)",
-                                color = colors.accent,
-                                fontSize = 13.5.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
+                    SettingToggleRow("Pure AMOLED Black (#000000)", "Zero pixel emission on Redmi Note 14S OLED", prefs.amoledBlack) {
+                        viewModel.setAmoledBlack(it)
+                    }
+                    SettingToggleRow("Subtle Top Radial Glow", "Clean band-free album aura in Now Playing", prefs.fluidShaderEnabled) {
+                        viewModel.setFluidShader(it)
+                    }
+                    SettingToggleRow("Harmonic Wave Scrubber", "Subtle flowing waveform on playback progress", prefs.wavySeekbarEnabled) {
+                        viewModel.setWavySeekbar(it)
                     }
                 }
             }
         }
 
-        // 6. Signature Edition Footer
-        item(key = "edition_footer") {
+        // 3. Audio Engine (Non-UI Features!)
+        item(key = "audio_engine_card") {
+            SumiCard(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    SettingsSectionTitle("AUDIO ENGINE", "音響")
+
+                    SettingToggleRow(
+                        title = "Skip Silence",
+                        subtitle = "Automatically trim quiet gaps & long silent outros via ExoPlayer",
+                        checked = prefs.skipSilenceEnabled
+                    ) { viewModel.setSkipSilence(it) }
+
+                    SettingToggleRow(
+                        title = "Smooth Analog Fade",
+                        subtitle = "180ms gentle volume ramp on Play/Pause instead of abrupt cuts",
+                        checked = prefs.smoothFadeEnabled
+                    ) { viewModel.setSmoothFade(it) }
+
+                    SettingToggleRow(
+                        title = "Pitch-Locked Speed",
+                        subtitle = "Maintain natural vocal pitch across 0.75×–2.0× tempo",
+                        checked = prefs.pitchLockedSpeed
+                    ) { viewModel.setPitchLockedSpeed(it) }
+
+                    SettingToggleRow(
+                        title = "Hardware Audio Offload",
+                        subtitle = "Low-power DSP decode (automatically pauses when EQ or Skip Silence is active)",
+                        checked = prefs.audioOffloadEnabled
+                    ) { viewModel.setAudioOffload(it) }
+                }
+            }
+        }
+
+        // 4. Library Hygiene & Folder Blacklist
+        item(key = "library_hygiene_card") {
+            SumiCard(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(13.dp)) {
+                    SettingsSectionTitle("LIBRARY HYGIENE", "書庫管理")
+
+                    Text("Minimum Track Duration", color = colors.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(0, 15, 20, 30, 60).forEach { sec ->
+                            val selected = prefs.minDurationSec == sec
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (selected) colors.textPrimary else colors.background)
+                                    .border(0.6.dp, if (selected) colors.textPrimary else colors.hairline, RoundedCornerShape(8.dp))
+                                    .clickable {
+                                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                        viewModel.setMinDurationSec(sec)
+                                    }
+                                    .padding(vertical = 9.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = if (sec == 0) "All" else "${sec}s",
+                                    color = if (selected) Color(0xFF08080A) else colors.textSecondary,
+                                    fontFamily = TakamuraMonoFont,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+
+                    HairlineDivider()
+
+                    // Folder Blacklist Manager
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { showFolderManager = true }
+                            .padding(vertical = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp)) {
+                            Icon(Icons.Rounded.FolderOff, null, tint = colors.accent, modifier = Modifier.size(20.dp))
+                            Column {
+                                Text("Folder Filter & Blacklist", color = colors.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                                Text(
+                                    text = if (prefs.excludedFolders.isEmpty()) "All ${allFolders.size} audio folders visible" else "${prefs.excludedFolders.size} folders hidden",
+                                    color = colors.textSecondary,
+                                    fontSize = 12.sp
+                                )
+                            }
+                        }
+                        Text("Manage", color = colors.accent, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                    }
+
+                    HairlineDivider()
+
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(42.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(colors.surfaceElevated)
+                                .border(0.6.dp, colors.hairline, RoundedCornerShape(10.dp))
+                                .bouncingClickable { viewModel.manualRescan() },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Icon(Icons.Rounded.Refresh, null, tint = colors.textPrimary, modifier = Modifier.size(16.dp))
+                                Text("Rescan (${library.allTracks.size})", color = colors.textPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(42.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(colors.surfaceElevated)
+                                .border(0.6.dp, colors.hairline, RoundedCornerShape(10.dp))
+                                .bouncingClickable { viewModel.clearPlayHistory() },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Icon(Icons.Rounded.DeleteSweep, null, tint = colors.shuRed, modifier = Modifier.size(16.dp))
+                                Text("Clear History", color = colors.shuRed, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showFolderManager) {
+        TakamuraBottomSheet(onDismiss = { showFolderManager = false }) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(vertical = 8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                Text("Folder Filter", color = colors.textPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                 Text(
-                    text = "Takamura — Kissa Edition",
-                    fontFamily = TakamuraDisplayFont,
-                    fontStyle = FontStyle.Italic,
-                    fontSize = 24.sp,
-                    color = colors.textPrimary
+                    text = "Toggle off folders (such as voice notes or call recordings) to exclude them from Takamura.",
+                    color = colors.textSecondary,
+                    fontSize = 12.5.sp
                 )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = "v3.0.0 · ANDROID 17 · 120HZ AMOLED · HELIO G99-ULTRA TUNED",
-                    fontFamily = TakamuraMonoFont,
-                    fontSize = 9.5.sp,
-                    color = colors.textMuted,
-                    letterSpacing = 0.8.sp
-                )
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(300.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(allFolders, key = { it.path }) { folder ->
+                        val included = folder.path !in prefs.excludedFolders
+                        SumiCard(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 11.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                                    Text(folder.name, color = colors.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text("${folder.trackCount} tracks · ${folder.path}", color = colors.textMuted, fontFamily = TakamuraMonoFont, fontSize = 10.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                                TakamuraSwitch(
+                                    checked = included,
+                                    onCheckedChange = { viewModel.toggleExcludedFolder(folder.path) }
+                                )
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
             }
         }
     }
 }
 
 @Composable
-private fun ThemeSwatchCard(
-    preset: ThemePreset,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
+private fun SettingsSectionTitle(label: String, jpLabel: String) {
     val colors = LocalTakamuraColors.current
-    Column(
-        modifier = modifier
-            .clip(RoundedCornerShape(18.dp))
-            .background(if (selected) preset.primaryPreview.copy(alpha = 0.14f) else colors.subtleSurface)
-            .border(
-                width = if (selected) 1.2.dp else 0.6.dp,
-                color = if (selected) preset.primaryPreview else colors.hairline,
-                shape = RoundedCornerShape(18.dp)
-            )
-            .bouncingClickable(scaleDown = 0.95f, onClick = onClick)
-            .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                Box(
-                    modifier = Modifier
-                        .size(16.dp)
-                        .clip(CircleShape)
-                        .background(preset.primaryPreview)
-                )
-                Box(
-                    modifier = Modifier
-                        .size(16.dp)
-                        .clip(CircleShape)
-                        .background(preset.secondaryPreview)
-                )
-            }
-            if (selected) {
-                Icon(
-                    imageVector = Icons.Rounded.Check,
-                    contentDescription = "Selected",
-                    tint = preset.primaryPreview,
-                    modifier = Modifier.size(16.dp)
-                )
-            }
-        }
-        Column {
-            Text(
-                text = preset.label,
-                color = colors.textPrimary,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = preset.subtitle,
-                color = colors.textSecondary,
-                fontSize = 10.5.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+        Box(Modifier.size(5.dp).clip(CircleShape).background(colors.accent))
+        Text(
+            text = "$label · $jpLabel",
+            color = colors.textSecondary,
+            fontFamily = TakamuraMonoFont,
+            fontSize = 10.5.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 1.1.sp
+        )
     }
 }
 
@@ -513,18 +421,9 @@ private fun SettingToggleRow(
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
         Column(modifier = Modifier.weight(1f).padding(end = 14.dp)) {
-            Text(
-                text = title,
-                color = colors.textPrimary,
-                fontSize = 14.5.sp,
-                fontWeight = FontWeight.SemiBold
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = subtitle,
-                color = colors.textSecondary,
-                fontSize = 12.sp
-            )
+            Text(title, color = colors.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            Spacer(Modifier.height(2.dp))
+            Text(subtitle, color = colors.textSecondary, fontSize = 12.sp)
         }
         TakamuraSwitch(checked = checked, onCheckedChange = onCheckedChange)
     }

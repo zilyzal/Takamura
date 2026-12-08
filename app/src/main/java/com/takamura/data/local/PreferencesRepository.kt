@@ -6,16 +6,22 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.takamura.domain.model.PersistedDspSettings
+import com.takamura.domain.model.PersistedPlaybackSession
 import com.takamura.domain.model.PlayerStageStyle
+import com.takamura.domain.model.ReverbPresetUi
 import com.takamura.domain.model.SortOrder
 import com.takamura.domain.model.ThemePreset
 import com.takamura.domain.model.UserPrefs
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
-private val Context.takamuraPrefs: DataStore<Preferences> by preferencesDataStore("takamura_prefs_v3")
+private val Context.takamuraPrefs: DataStore<Preferences> by preferencesDataStore("takamura_prefs_v4")
 
 class PreferencesRepository(private val context: Context) {
 
@@ -27,8 +33,24 @@ class PreferencesRepository(private val context: Context) {
         val STAGE_STYLE = stringPreferencesKey("stage_style")
         val PITCH_LOCKED = booleanPreferencesKey("pitch_locked_speed")
         val AUDIO_OFFLOAD = booleanPreferencesKey("audio_offload")
+        val SKIP_SILENCE = booleanPreferencesKey("skip_silence")
+        val SMOOTH_FADE = booleanPreferencesKey("smooth_fade")
         val MIN_DURATION_SEC = intPreferencesKey("min_duration_sec")
+        val EXCLUDED_FOLDERS = stringSetPreferencesKey("excluded_folders")
         val SORT_ORDER = stringPreferencesKey("sort_order")
+
+        // Playback session restore keys
+        val LAST_QUEUE_IDS = stringPreferencesKey("last_queue_ids")
+        val LAST_QUEUE_INDEX = intPreferencesKey("last_queue_index")
+        val LAST_POSITION_MS = longPreferencesKey("last_position_ms")
+
+        // Persisted DSP Studio keys
+        val DSP_ENABLED = booleanPreferencesKey("dsp_enabled")
+        val DSP_PRESET = intPreferencesKey("dsp_preset")
+        val DSP_BANDS_CSV = stringPreferencesKey("dsp_bands_csv")
+        val DSP_BASS = intPreferencesKey("dsp_bass")
+        val DSP_LOUDNESS = intPreferencesKey("dsp_loudness")
+        val DSP_REVERB = stringPreferencesKey("dsp_reverb")
     }
 
     val prefs: Flow<UserPrefs> = context.takamuraPrefs.data.map { p ->
@@ -37,24 +59,83 @@ class PreferencesRepository(private val context: Context) {
         }.getOrDefault(SortOrder.TITLE)
 
         val theme = runCatching {
-            ThemePreset.valueOf(p[Keys.THEME_PRESET] ?: ThemePreset.ADAPTIVE.name)
-        }.getOrDefault(ThemePreset.ADAPTIVE)
+            ThemePreset.valueOf(p[Keys.THEME_PRESET] ?: ThemePreset.SUMI_SHU.name)
+        }.getOrDefault(ThemePreset.SUMI_SHU)
 
         val stage = runCatching {
-            PlayerStageStyle.valueOf(p[Keys.STAGE_STYLE] ?: PlayerStageStyle.EDITORIAL.name)
-        }.getOrDefault(PlayerStageStyle.EDITORIAL)
+            PlayerStageStyle.valueOf(p[Keys.STAGE_STYLE] ?: PlayerStageStyle.ARTWORK.name)
+        }.getOrDefault(PlayerStageStyle.ARTWORK)
 
         UserPrefs(
-            amoledBlack = p[Keys.AMOLED_BLACK] ?: false,
+            amoledBlack = p[Keys.AMOLED_BLACK] ?: true,
             themePreset = theme,
             fluidShaderEnabled = p[Keys.FLUID_SHADER] ?: true,
-            wavySeekbarEnabled = p[Keys.WAVY_SEEKBAR] ?: true,
+            wavySeekbarEnabled = p[Keys.WAVY_SEEKBAR] ?: false,
             defaultStageStyle = stage,
             pitchLockedSpeed = p[Keys.PITCH_LOCKED] ?: true,
             audioOffloadEnabled = p[Keys.AUDIO_OFFLOAD] ?: false,
+            skipSilenceEnabled = p[Keys.SKIP_SILENCE] ?: false,
+            smoothFadeEnabled = p[Keys.SMOOTH_FADE] ?: true,
             minDurationSec = p[Keys.MIN_DURATION_SEC] ?: 20,
+            excludedFolders = p[Keys.EXCLUDED_FOLDERS] ?: emptySet(),
             sortOrder = sort
         )
+    }
+
+    suspend fun loadPlaybackSession(): PersistedPlaybackSession {
+        val p = context.takamuraPrefs.data.first()
+        val idsRaw = p[Keys.LAST_QUEUE_IDS].orEmpty()
+        val ids = if (idsRaw.isBlank()) {
+            emptyList()
+        } else {
+            idsRaw.split(',').mapNotNull { it.toLongOrNull() }
+        }
+        return PersistedPlaybackSession(
+            queueTrackIds = ids,
+            currentIndex = (p[Keys.LAST_QUEUE_INDEX] ?: 0).coerceAtLeast(0),
+            positionMs = (p[Keys.LAST_POSITION_MS] ?: 0L).coerceAtLeast(0L)
+        )
+    }
+
+    suspend fun savePlaybackSession(queueIds: List<Long>, index: Int, positionMs: Long) {
+        val trimmed = queueIds.take(400)
+        context.takamuraPrefs.edit {
+            it[Keys.LAST_QUEUE_IDS] = trimmed.joinToString(",")
+            it[Keys.LAST_QUEUE_INDEX] = index.coerceAtLeast(0)
+            it[Keys.LAST_POSITION_MS] = positionMs.coerceAtLeast(0L)
+        }
+    }
+
+    suspend fun loadDspSettings(): PersistedDspSettings {
+        val p = context.takamuraPrefs.data.first()
+        val bands = p[Keys.DSP_BANDS_CSV]
+            ?.split(',')
+            ?.mapNotNull { it.toIntOrNull() }
+            ?.takeIf { it.isNotEmpty() }
+            ?: listOf(0, 0, 0, 0, 0)
+        val reverb = runCatching {
+            ReverbPresetUi.valueOf(p[Keys.DSP_REVERB] ?: ReverbPresetUi.OFF.name)
+        }.getOrDefault(ReverbPresetUi.OFF)
+
+        return PersistedDspSettings(
+            enabled = p[Keys.DSP_ENABLED] ?: false,
+            presetIndex = p[Keys.DSP_PRESET] ?: 0,
+            bandLevelsMb = bands,
+            bassBoostStrength = (p[Keys.DSP_BASS] ?: 0).coerceIn(0, 1000),
+            loudnessGainMb = (p[Keys.DSP_LOUDNESS] ?: 0).coerceIn(0, 1000),
+            reverbPreset = reverb
+        )
+    }
+
+    suspend fun saveDspSettings(settings: PersistedDspSettings) {
+        context.takamuraPrefs.edit {
+            it[Keys.DSP_ENABLED] = settings.enabled
+            it[Keys.DSP_PRESET] = settings.presetIndex
+            it[Keys.DSP_BANDS_CSV] = settings.bandLevelsMb.joinToString(",")
+            it[Keys.DSP_BASS] = settings.bassBoostStrength
+            it[Keys.DSP_LOUDNESS] = settings.loudnessGainMb
+            it[Keys.DSP_REVERB] = settings.reverbPreset.name
+        }
     }
 
     suspend fun setAmoledBlack(enabled: Boolean) {
@@ -85,8 +166,27 @@ class PreferencesRepository(private val context: Context) {
         context.takamuraPrefs.edit { it[Keys.AUDIO_OFFLOAD] = enabled }
     }
 
+    suspend fun setSkipSilence(enabled: Boolean) {
+        context.takamuraPrefs.edit { it[Keys.SKIP_SILENCE] = enabled }
+    }
+
+    suspend fun setSmoothFade(enabled: Boolean) {
+        context.takamuraPrefs.edit { it[Keys.SMOOTH_FADE] = enabled }
+    }
+
     suspend fun setMinDurationSec(seconds: Int) {
         context.takamuraPrefs.edit { it[Keys.MIN_DURATION_SEC] = seconds.coerceIn(0, 120) }
+    }
+
+    suspend fun toggleExcludedFolder(folderPath: String) {
+        context.takamuraPrefs.edit { prefs ->
+            val current = prefs[Keys.EXCLUDED_FOLDERS] ?: emptySet()
+            prefs[Keys.EXCLUDED_FOLDERS] = if (folderPath in current) {
+                current - folderPath
+            } else {
+                current + folderPath
+            }
+        }
     }
 
     suspend fun setSortOrder(order: SortOrder) {

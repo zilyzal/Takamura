@@ -19,23 +19,23 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -49,11 +49,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -68,12 +66,12 @@ import com.takamura.domain.model.Track
 import com.takamura.domain.model.UserPrefs
 import com.takamura.ui.LibraryUiState
 import com.takamura.ui.TakamuraViewModel
-import com.takamura.ui.components.AtmosphericArtworkBackdrop
 import com.takamura.ui.components.AudioInspectorSheet
-import com.takamura.ui.components.FloatingMiniPlayer
-import com.takamura.ui.components.FloatingSpatialDock
+import com.takamura.ui.components.DockedMiniPlayerBar
 import com.takamura.ui.components.MainTab
-import com.takamura.ui.components.TactileSurface
+import com.takamura.ui.components.SumiBottomNavBar
+import com.takamura.ui.components.SumiCanvasBackdrop
+import com.takamura.ui.components.SumiCard
 import com.takamura.ui.components.TrackOptionsBottomSheet
 import com.takamura.ui.components.bouncingClickable
 import com.takamura.ui.screens.albums.AlbumsScreen
@@ -83,7 +81,6 @@ import com.takamura.ui.screens.player.NowPlayingSheet
 import com.takamura.ui.screens.settings.SettingsScreen
 import com.takamura.ui.screens.songs.SongsScreen
 import com.takamura.ui.theme.LocalTakamuraColors
-import com.takamura.ui.theme.TakamuraDisplayFont
 import com.takamura.ui.theme.TakamuraMonoFont
 import com.takamura.ui.theme.TakamuraTheme
 import kotlinx.coroutines.launch
@@ -106,6 +103,7 @@ class MainActivity : ComponentActivity() {
             val equalizer by viewModel.equalizerState.collectAsStateWithLifecycle()
             val palette by viewModel.paletteState.collectAsStateWithLifecycle()
             val prefs by viewModel.prefsState.collectAsStateWithLifecycle()
+            val toast by viewModel.toastMessage.collectAsStateWithLifecycle()
 
             val lifecycleOwner = LocalLifecycleOwner.current
             DisposableEffect(lifecycleOwner) {
@@ -124,11 +122,12 @@ class MainActivity : ComponentActivity() {
                 amoledBlack = prefs.amoledBlack,
                 artworkEngine = viewModel.artworkEngine
             ) {
-                TakamuraKissaRoot(
+                TakamuraSumiRoot(
                     library = library,
                     playback = playback,
                     equalizer = equalizer,
                     prefs = prefs,
+                    toastMessage = toast,
                     viewModel = viewModel
                 )
             }
@@ -143,9 +142,7 @@ class MainActivity : ComponentActivity() {
 
     private fun handleIncomingAudioIntent(intent: Intent?) {
         if (intent?.action == Intent.ACTION_VIEW) {
-            intent.data?.let { uri ->
-                viewModel.playExternalUri(uri)
-            }
+            intent.data?.let { uri -> viewModel.playExternalUri(uri) }
         }
     }
 
@@ -169,24 +166,22 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun TakamuraKissaRoot(
+private fun TakamuraSumiRoot(
     library: LibraryUiState,
     playback: PlaybackMetaState,
     equalizer: EqualizerState,
     prefs: UserPrefs,
+    toastMessage: String?,
     viewModel: TakamuraViewModel
 ) {
     val colors = LocalTakamuraColors.current
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
 
-    val pagerState = rememberPagerState(
-        initialPage = 0,
-        pageCount = { MainTab.entries.size }
-    )
+    val pagerState = rememberPagerState(initialPage = 0, pageCount = { MainTab.entries.size })
 
     var showSettings by remember { mutableStateOf(false) }
-    var optionsTrack by remember { mutableStateOf<Track?>(null) }
+    var optionsContext by remember { mutableStateOf<Pair<Track, Long?>?>(null) }
     var inspectorTrack by remember { mutableStateOf<Track?>(null) }
 
     val playerExpansion = remember { Animatable(0f) }
@@ -205,7 +200,7 @@ private fun TakamuraKissaRoot(
     }
 
     val hasMiniPlayer = playback.currentTrack != null
-    val listBottomPadding = if (hasMiniPlayer) 166.dp else 100.dp
+    val listBottomPadding = if (hasMiniPlayer) 144.dp else 82.dp
 
     val sheetSpring = spring<Float>(
         dampingRatio = Spring.DampingRatioNoBouncy,
@@ -220,26 +215,24 @@ private fun TakamuraKissaRoot(
         val screenHeightPx = with(density) { maxHeight.toPx().coerceAtLeast(1f) }
         val exp = (playerExpansion.value * (1f - predictiveBackShrink * 0.22f)).coerceIn(0f, 1f)
 
-        // LAYER 1: Spatial Library Deck (scales down & rounds smoothly as Now Playing rises)
+        // LAYER 1: Crisp Sumi Library Deck
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
-                    val deckScale = 1f - 0.055f * exp
+                    val deckScale = 1f - 0.045f * exp
                     scaleX = deckScale
                     scaleY = deckScale
                     alpha = 1f - 0.30f * exp
-                    val cornerPx = 28.dp.toPx() * exp
+                    val cornerPx = 22.dp.toPx() * exp
                     shape = RoundedCornerShape(topStart = cornerPx.toDp(), topEnd = cornerPx.toDp())
                     clip = exp > 0.01f
                 }
         ) {
-            AtmosphericArtworkBackdrop(
-                track = playback.currentTrack,
-                enabled = prefs.fluidShaderEnabled,
-                intensity = if (prefs.amoledBlack) 0.36f else 0.58f,
-                animateMotion = playback.isPlaying && exp < 0.85f,
-                darkScrimStrength = if (prefs.amoledBlack) 0.84f else 0.72f
+            SumiCanvasBackdrop(
+                glowColor = colors.glow,
+                enabled = false,
+                intensity = 0f
             )
 
             if (!library.hasAudioPermission) {
@@ -258,9 +251,9 @@ private fun TakamuraKissaRoot(
                     targetState = showSettings,
                     transitionSpec = {
                         if (targetState) {
-                            (fadeIn() + slideInVertically { it / 16 }) togetherWith fadeOut()
+                            (fadeIn() + slideInVertically { it / 18 }) togetherWith fadeOut()
                         } else {
-                            fadeIn() togetherWith (fadeOut() + slideOutVertically { it / 16 })
+                            fadeIn() togetherWith (fadeOut() + slideOutVertically { it / 18 })
                         }
                     },
                     label = "rootSettingsSwitch"
@@ -286,9 +279,12 @@ private fun TakamuraKissaRoot(
                                         bottomPadding = listBottomPadding,
                                         onShuffleAll = { viewModel.shuffleAll() },
                                         onPlayTrackList = { list, idx, shuf -> viewModel.playTracks(list, idx, shuf) },
-                                        onTrackMore = { optionsTrack = it },
+                                        onTrackMore = { optionsContext = it to null },
                                         onPlayNext = { viewModel.playNext(it) },
                                         onToggleFavorite = { viewModel.toggleFavorite(it) },
+                                        onOpenSearch = {
+                                            scope.launch { pagerState.animateScrollToPage(MainTab.entries.indexOf(MainTab.SONGS)) }
+                                        },
                                         onOpenSettings = { showSettings = true }
                                     )
 
@@ -299,7 +295,7 @@ private fun TakamuraKissaRoot(
                                         onSearchChange = { viewModel.setSearchQuery(it) },
                                         onSortChange = { viewModel.setSortOrder(it) },
                                         onPlayTrack = { list, idx, shuf -> viewModel.playTracks(list, idx, shuf) },
-                                        onTrackMore = { optionsTrack = it },
+                                        onTrackMore = { optionsContext = it to null },
                                         onPlayNext = { viewModel.playNext(it) },
                                         onToggleFavorite = { viewModel.toggleFavorite(it) }
                                     )
@@ -309,7 +305,7 @@ private fun TakamuraKissaRoot(
                                         playback = playback,
                                         bottomPadding = listBottomPadding,
                                         onPlayTracks = { list, idx, shuf -> viewModel.playTracks(list, idx, shuf) },
-                                        onTrackMore = { optionsTrack = it },
+                                        onTrackMore = { optionsContext = it to null },
                                         onPlayNext = { viewModel.playNext(it) },
                                         onToggleFavorite = { viewModel.toggleFavorite(it) }
                                     )
@@ -319,42 +315,27 @@ private fun TakamuraKissaRoot(
                                         playback = playback,
                                         bottomPadding = listBottomPadding,
                                         onPlayTracks = { list, idx, shuf -> viewModel.playTracks(list, idx, shuf) },
-                                        onTrackMore = { optionsTrack = it },
+                                        onTrackMore = { track, plId -> optionsContext = track to plId },
                                         onPlayNext = { viewModel.playNext(it) },
                                         onToggleFavorite = { viewModel.toggleFavorite(it) },
                                         onCreatePlaylist = { viewModel.createPlaylist(it) },
-                                        onDeletePlaylist = { viewModel.deletePlaylist(it) }
+                                        onRenamePlaylist = { id, name -> viewModel.renamePlaylist(id, name) },
+                                        onDeletePlaylist = { viewModel.deletePlaylist(it) },
+                                        onExportPlaylistM3u = { name, list -> viewModel.exportPlaylistM3u(name, list) },
+                                        onHideFolder = { viewModel.toggleExcludedFolder(it) }
                                     )
                                 }
                             }
 
-                            // Soft bottom atmospheric fade veil so scrolling content melts gently behind the floating dock
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.BottomCenter)
-                                    .fillMaxWidth()
-                                    .height(if (hasMiniPlayer) 172.dp else 108.dp)
-                                    .background(
-                                        Brush.verticalGradient(
-                                            listOf(
-                                                Color.Transparent,
-                                                colors.backgroundDeep.copy(alpha = 0.86f),
-                                                colors.backgroundDeep
-                                            )
-                                        )
-                                    )
-                            )
-
-                            // Slim Floating Mini-Player + Compact Acoustic Dock
+                            // Clean Docked Mini-Player + Edge-to-Edge Navigation Bar
                             Column(
                                 modifier = Modifier
                                     .align(Alignment.BottomCenter)
                                     .fillMaxWidth()
                                     .graphicsLayer {
-                                        translationY = exp * 190f
+                                        translationY = exp * 160f
                                         alpha = (1f - exp * 1.9f).coerceIn(0f, 1f)
-                                    },
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    }
                             ) {
                                 val currentTrack = playback.currentTrack
                                 if (currentTrack != null) {
@@ -380,7 +361,7 @@ private fun TakamuraKissaRoot(
                                     )
                                 }
 
-                                FloatingSpatialDock(
+                                SumiBottomNavBar(
                                     selectedTab = MainTab.entries[pagerState.currentPage],
                                     onSelectTab = { tab ->
                                         scope.launch {
@@ -395,7 +376,7 @@ private fun TakamuraKissaRoot(
             }
         }
 
-        // LAYER 2: Continuous Stacked-Deck Now Playing Sanctuary
+        // LAYER 2: Continuous Stacked-Deck Now Playing
         if (playback.currentTrack != null && exp > 0.002f) {
             NowPlayingSheet(
                 playback = playback,
@@ -415,9 +396,7 @@ private fun TakamuraKissaRoot(
                         playerExpansion.animateTo(if (stayOpen) 1f else 0f, sheetSpring)
                     }
                 },
-                onPredictiveBackProgress = { p ->
-                    predictiveBackShrink = p
-                },
+                onPredictiveBackProgress = { p -> predictiveBackShrink = p },
                 onCollapse = {
                     scope.launch { playerExpansion.animateTo(0f, sheetSpring) }
                 },
@@ -425,24 +404,53 @@ private fun TakamuraKissaRoot(
                     .fillMaxSize()
                     .graphicsLayer {
                         translationY = (1f - exp) * screenHeightPx
-                        val s = 1f - predictiveBackShrink * 0.06f
+                        val s = 1f - predictiveBackShrink * 0.05f
                         scaleX = s
                         scaleY = s
-                        val topCornerPx = (32.dp.toPx() * (1f - exp) + 28.dp.toPx() * predictiveBackShrink)
+                        val topCornerPx = (24.dp.toPx() * (1f - exp) + 22.dp.toPx() * predictiveBackShrink)
                         shape = RoundedCornerShape(topStart = topCornerPx.toDp(), topEnd = topCornerPx.toDp())
                         clip = topCornerPx > 1f
                     }
             )
         }
+
+        // Crisp Minimal Status Notice Pill
+        androidx.compose.animation.AnimatedVisibility(
+            visible = toastMessage != null,
+            enter = fadeIn() + slideInVertically { -it },
+            exit = fadeOut() + slideOutVertically { -it },
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .padding(top = 12.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(colors.surfaceElevated)
+                    .border(0.6.dp, colors.hairline, RoundedCornerShape(50))
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Box(Modifier.size(6.dp).clip(CircleShape).background(colors.accent))
+                Text(
+                    text = toastMessage ?: "",
+                    color = colors.textPrimary,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+        }
     }
 
     // Track Options Modal
-    optionsTrack?.let { selected ->
+    optionsContext?.let { (selected, playlistContextId) ->
         val liveTrack = library.allTracks.firstOrNull { it.id == selected.id } ?: selected
         TrackOptionsBottomSheet(
             track = liveTrack,
             playlists = library.playlists,
-            onDismiss = { optionsTrack = null },
+            onDismiss = { optionsContext = null },
             onPlayNow = {
                 val idx = library.allTracks.indexOfFirst { it.id == liveTrack.id }.coerceAtLeast(0)
                 viewModel.playTracks(library.allTracks.ifEmpty { listOf(liveTrack) }, idx, false)
@@ -452,16 +460,16 @@ private fun TakamuraKissaRoot(
             onToggleFavorite = { viewModel.toggleFavorite(liveTrack) },
             onInspectAudio = { inspectorTrack = liveTrack },
             onAddToPlaylist = { plId -> viewModel.addTrackToPlaylist(plId, liveTrack.id) },
-            onCreatePlaylistAndAdd = { name -> viewModel.createPlaylist(name) }
+            onCreatePlaylistAndAdd = { name -> viewModel.createPlaylistAndAddTrack(name, liveTrack.id) },
+            onRemoveFromCurrentPlaylist = playlistContextId?.let { plId ->
+                { viewModel.removeTrackFromPlaylist(plId, liveTrack.id) }
+            }
         )
     }
 
-    // Audio Signal & File Telemetry Inspector Modal
+    // Audio Signal Inspector Modal
     inspectorTrack?.let { selected ->
-        AudioInspectorSheet(
-            track = selected,
-            onDismiss = { inspectorTrack = null }
-        )
+        AudioInspectorSheet(track = selected, onDismiss = { inspectorTrack = null })
     }
 }
 
@@ -475,7 +483,7 @@ private fun MiniPlayerWithIsolatedProgress(
     onVerticalDragEnd: (Float) -> Unit
 ) {
     val progress by viewModel.progressState.collectAsStateWithLifecycle()
-    FloatingMiniPlayer(
+    DockedMiniPlayerBar(
         track = track,
         isPlaying = isPlaying,
         progressProvider = { progress.fraction },
@@ -499,73 +507,61 @@ private fun PermissionOnboardingStage(
             .padding(28.dp),
         contentAlignment = Alignment.Center
     ) {
-        TactileSurface(
+        SumiCard(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(32.dp),
-            elevated = true,
-            tintColor = colors.accent
+            shape = RoundedCornerShape(16.dp),
+            elevated = true
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(32.dp),
+                    .padding(28.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Box(
                     modifier = Modifier
-                        .size(72.dp)
+                        .size(14.dp)
                         .clip(CircleShape)
-                        .background(
-                            Brush.linearGradient(listOf(colors.accent, colors.accentSecondary))
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.GraphicEq,
-                        contentDescription = null,
-                        tint = colors.onAccent,
-                        modifier = Modifier.size(36.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.height(22.dp))
+                        .background(colors.accent)
+                )
+                Spacer(Modifier.height(16.dp))
                 Text(
-                    text = "KISSA EDITION",
-                    color = colors.accent,
+                    text = "TAKAMURA · 音楽",
+                    color = colors.textMuted,
                     fontFamily = TakamuraMonoFont,
-                    fontSize = 10.sp,
+                    fontSize = 11.sp,
+                    letterSpacing = 1.6.sp
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "Offline Hi-Fi Player",
+                    color = colors.textPrimary,
+                    fontSize = 24.sp,
                     fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.8.sp
+                    letterSpacing = (-0.5).sp
                 )
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(Modifier.height(10.dp))
                 Text(
-                    text = "Takamura",
-                    fontFamily = TakamuraDisplayFont,
-                    fontStyle = FontStyle.Italic,
-                    fontSize = 44.sp,
-                    color = colors.textPrimary
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-                Text(
-                    text = "An intimate offline Hi-Fi listening room built for your local FLAC, WAV, MP3, and OPUS collection.",
+                    text = "Grant audio library access so Takamura can index your local FLAC, WAV, MP3, and OPUS files.",
                     color = colors.textSecondary,
-                    fontSize = 14.sp,
-                    lineHeight = 21.sp,
+                    fontSize = 13.5.sp,
+                    lineHeight = 20.sp,
                     textAlign = TextAlign.Center
                 )
-                Spacer(modifier = Modifier.height(28.dp))
+                Spacer(Modifier.height(24.dp))
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(52.dp)
-                        .clip(RoundedCornerShape(50))
-                        .background(colors.accent)
-                        .bouncingClickable(scaleDown = 0.95f, onClick = onGrantClick),
+                        .height(48.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(colors.textPrimary)
+                        .bouncingClickable(onClick = onGrantClick),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "Enter Listening Room",
-                        color = colors.onAccent,
-                        fontSize = 15.sp,
+                        text = "Allow Audio Access",
+                        color = Color(0xFF08080A),
+                        fontSize = 14.5.sp,
                         fontWeight = FontWeight.Bold
                     )
                 }

@@ -1,5 +1,6 @@
 package com.takamura.data.repository
 
+import android.os.Environment
 import com.takamura.data.artwork.ArtworkEngine
 import com.takamura.data.local.FavoriteEntity
 import com.takamura.data.local.MusicDao
@@ -20,6 +21,9 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
+import java.io.File
 
 class MusicRepository(
     val artworkEngine: ArtworkEngine,
@@ -28,9 +32,15 @@ class MusicRepository(
     val prefsRepo: PreferencesRepository
 ) {
     private val refreshTrigger = MutableStateFlow(0)
+    private val rawTracksFlow: Flow<List<Track>> = scanner.observeRawTracks(refreshTrigger)
+
+    // Unfiltered folders so Settings Folder Blacklist can display & unhide excluded directories
+    val allFoldersFlow: Flow<List<MusicFolder>> = rawTracksFlow
+        .map { deriveFolders(it) }
+        .flowOn(Dispatchers.Default)
 
     val tracksFlow: Flow<List<Track>> = combine(
-        scanner.observeRawTracks(refreshTrigger),
+        rawTracksFlow,
         dao.observeFavoriteIds(),
         dao.observePlayHistory(),
         prefsRepo.prefs
@@ -38,10 +48,11 @@ class MusicRepository(
         val favSet = favIds.toHashSet()
         val historyMap = historyList.associateBy { it.trackId }
         val minMs = prefs.minDurationSec * 1000L
+        val excluded = prefs.excludedFolders
 
         rawTracks
             .asSequence()
-            .filter { it.durationMs >= minMs }
+            .filter { it.durationMs >= minMs && it.folderPath !in excluded }
             .map { t ->
                 val hist = historyMap[t.id]
                 t.copy(
@@ -143,8 +154,24 @@ class MusicRepository(
         )
     }
 
+    suspend fun clearPlayHistory() {
+        dao.clearPlayHistory()
+    }
+
     suspend fun createPlaylist(name: String): Long =
         dao.insertPlaylist(PlaylistEntity(name = name.trim()))
+
+    suspend fun createPlaylistAndAddTrack(name: String, trackId: Long): Long {
+        val id = dao.insertPlaylist(PlaylistEntity(name = name.trim()))
+        addTrackToPlaylist(id, trackId)
+        return id
+    }
+
+    suspend fun renamePlaylist(playlistId: Long, newName: String) {
+        if (newName.isNotBlank()) {
+            dao.renamePlaylist(playlistId, newName.trim())
+        }
+    }
 
     suspend fun deletePlaylist(playlistId: Long) {
         dao.deletePlaylistTracks(playlistId)
@@ -163,6 +190,28 @@ class MusicRepository(
 
     suspend fun removeTrackFromPlaylist(playlistId: Long, trackId: Long) {
         dao.removeTrackFromPlaylist(playlistId, trackId)
+    }
+
+    /**
+     * Exports a local playlist as standard UTF-8 M3U8 into the public Downloads directory.
+     */
+    suspend fun exportPlaylistM3u(playlistName: String, tracks: List<Track>): String? = withContext(Dispatchers.IO) {
+        runCatching {
+            val downloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+            if (!downloads.exists()) downloads.mkdirs()
+            val safeName = playlistName.replace(Regex("[^a-zA-Z0-9._ -]"), "_").ifBlank { "playlist" }
+            val outFile = File(downloads, "Takamura_${safeName}.m3u8")
+            val content = buildString {
+                appendLine("#EXTM3U")
+                tracks.forEach { t ->
+                    val sec = (t.durationMs / 1000L).coerceAtLeast(0L)
+                    appendLine("#EXTINF:$sec,${t.artist} - ${t.title}")
+                    appendLine(t.filePath.ifBlank { t.contentUri.toString() })
+                }
+            }
+            outFile.writeText(content, Charsets.UTF_8)
+            outFile.name
+        }.getOrNull()
     }
 
     suspend fun loadLyrics(track: Track): Pair<List<LyricLine>, Boolean> =

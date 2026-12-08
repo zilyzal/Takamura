@@ -4,15 +4,25 @@ import android.media.audiofx.BassBoost
 import android.media.audiofx.Equalizer
 import android.media.audiofx.LoudnessEnhancer
 import android.media.audiofx.PresetReverb
+import com.takamura.data.local.PreferencesRepository
 import com.takamura.domain.model.EqualizerBandUi
 import com.takamura.domain.model.EqualizerState
+import com.takamura.domain.model.PersistedDspSettings
 import com.takamura.domain.model.ReverbPresetUi
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 
-class AudioEffectsController {
+class AudioEffectsController(
+    private val prefsRepo: PreferencesRepository
+) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     private var equalizer: Equalizer? = null
     private var bassBoost: BassBoost? = null
     private var loudnessEnhancer: LoudnessEnhancer? = null
@@ -33,16 +43,40 @@ class AudioEffectsController {
     // 10 studio-voiced 5-band audiophile curves in millibels (-1500..+1500)
     private val presetCurves = listOf(
         intArrayOf(0, 0, 0, 0, 0),              // 0 Flat
-        intArrayOf(340, 260, 80, -80, -140),    // 1 Warm Vinyl
-        intArrayOf(680, 440, -60, 120, 220),    // 2 Sub Bass
-        intArrayOf(-180, 140, 480, 400, 140),   // 3 Studio Vocal
-        intArrayOf(280, 320, 120, 220, 360),    // 4 Jazz Kissa
-        intArrayOf(540, 240, -140, 320, 520),   // 5 Electronic
-        intArrayOf(240, 200, 120, 280, 360),    // 6 Acoustic
-        intArrayOf(440, 180, -160, 280, 460),   // 7 Rock
-        intArrayOf(340, 140, -120, -100, 140),  // 8 Late Night
-        intArrayOf(-80, 40, 160, 420, 620)      // 9 Treble Air
+        intArrayOf(120, 60, 0, 140, 220),       // 1 Reference
+        intArrayOf(340, 260, 80, -80, -140),    // 2 Warm Vinyl
+        intArrayOf(680, 440, -60, 120, 220),    // 3 Sub Bass
+        intArrayOf(-180, 140, 480, 400, 140),   // 4 Studio Vocal
+        intArrayOf(280, 320, 120, 220, 360),    // 5 Jazz Kissa
+        intArrayOf(540, 240, -140, 320, 520),   // 6 Electronic
+        intArrayOf(240, 200, 120, 280, 360),    // 7 Acoustic
+        intArrayOf(440, 180, -160, 280, 460),   // 8 Rock
+        intArrayOf(340, 140, -120, -100, 140)   // 9 Late Night
     )
+
+    init {
+        // Restore persisted DSP configuration on cold start
+        scope.launch {
+            runCatching {
+                val saved = prefsRepo.loadDspSettings()
+                val restoredBands = _state.value.bands.mapIndexed { idx, b ->
+                    val lvl = saved.bandLevelsMb.getOrElse(idx) { 0 }.coerceIn(b.minMb, b.maxMb)
+                    b.copy(levelMb = lvl)
+                }
+                _state.update {
+                    it.copy(
+                        enabled = saved.enabled,
+                        presetIndex = saved.presetIndex,
+                        bands = restoredBands,
+                        bassBoostStrength = saved.bassBoostStrength,
+                        loudnessGainMb = saved.loudnessGainMb,
+                        reverbPreset = saved.reverbPreset
+                    )
+                }
+                applyCurrentStateToHardware()
+            }
+        }
+    }
 
     fun attachToSession(audioSessionId: Int) {
         if (audioSessionId <= 0 || audioSessionId == currentSessionId) return
@@ -85,9 +119,7 @@ class AudioEffectsController {
 
         runCatching {
             bassBoost = BassBoost(0, audioSessionId).apply {
-                if (strengthSupported) {
-                    setStrength(desired.bassBoostStrength.toShort())
-                }
+                if (strengthSupported) setStrength(desired.bassBoostStrength.toShort())
                 enabled = desired.enabled && desired.bassBoostStrength > 0
             }
         }
@@ -101,8 +133,7 @@ class AudioEffectsController {
 
         runCatching {
             presetReverb = PresetReverb(0, audioSessionId).apply {
-                val hwPreset = desired.reverbPreset.toHardwarePreset()
-                preset = hwPreset
+                preset = desired.reverbPreset.toHardwarePreset()
                 enabled = desired.enabled && desired.reverbPreset != ReverbPresetUi.OFF
             }
         }
@@ -110,19 +141,14 @@ class AudioEffectsController {
 
     fun setEnabled(enabled: Boolean) {
         _state.update { it.copy(enabled = enabled) }
-        val st = _state.value
-        runCatching { equalizer?.enabled = enabled }
-        runCatching { bassBoost?.enabled = enabled && st.bassBoostStrength > 0 }
-        runCatching { loudnessEnhancer?.enabled = enabled && st.loudnessGainMb > 0 }
-        runCatching { presetReverb?.enabled = enabled && st.reverbPreset != ReverbPresetUi.OFF }
+        applyCurrentStateToHardware()
+        persistCurrentState()
     }
 
     fun applyPreset(presetIndex: Int) {
         val curve = presetCurves.getOrNull(presetIndex) ?: return
-        val eq = equalizer
         val updatedBands = _state.value.bands.mapIndexed { idx, band ->
             val target = curve.getOrElse(idx) { 0 }.coerceIn(band.minMb, band.maxMb)
-            runCatching { eq?.setBandLevel(idx.toShort(), target.toShort()) }
             band.copy(levelMb = target)
         }
         _state.update {
@@ -132,16 +158,14 @@ class AudioEffectsController {
                 bands = updatedBands
             )
         }
-        runCatching { equalizer?.enabled = true }
+        applyCurrentStateToHardware()
+        persistCurrentState()
     }
 
     fun setBandLevel(bandIndex: Int, levelMb: Int) {
-        val eq = equalizer
         val updatedBands = _state.value.bands.map { band ->
             if (band.index == bandIndex) {
-                val clamped = levelMb.coerceIn(band.minMb, band.maxMb)
-                runCatching { eq?.setBandLevel(bandIndex.toShort(), clamped.toShort()) }
-                band.copy(levelMb = clamped)
+                band.copy(levelMb = levelMb.coerceIn(band.minMb, band.maxMb))
             } else {
                 band
             }
@@ -153,33 +177,22 @@ class AudioEffectsController {
                 bands = updatedBands
             )
         }
-        runCatching { equalizer?.enabled = true }
+        applyCurrentStateToHardware()
+        persistCurrentState()
     }
 
     fun setBassBoost(strength: Int) {
         val clamped = strength.coerceIn(0, 1000)
         _state.update { it.copy(enabled = if (clamped > 0) true else it.enabled, bassBoostStrength = clamped) }
-        val active = _state.value.enabled
-        runCatching {
-            equalizer?.enabled = active
-            bassBoost?.let { bb ->
-                if (bb.strengthSupported) bb.setStrength(clamped.toShort())
-                bb.enabled = active && clamped > 0
-            }
-        }
+        applyCurrentStateToHardware()
+        persistCurrentState()
     }
 
     fun setLoudnessGain(gainMb: Int) {
         val clamped = gainMb.coerceIn(0, 1000)
         _state.update { it.copy(enabled = if (clamped > 0) true else it.enabled, loudnessGainMb = clamped) }
-        val active = _state.value.enabled
-        runCatching {
-            equalizer?.enabled = active
-            loudnessEnhancer?.let { le ->
-                le.setTargetGain(clamped)
-                le.enabled = active && clamped > 0
-            }
-        }
+        applyCurrentStateToHardware()
+        persistCurrentState()
     }
 
     fun setReverbPreset(preset: ReverbPresetUi) {
@@ -189,12 +202,54 @@ class AudioEffectsController {
                 reverbPreset = preset
             )
         }
-        val active = _state.value.enabled
+        applyCurrentStateToHardware()
+        persistCurrentState()
+    }
+
+    private fun applyCurrentStateToHardware() {
+        val st = _state.value
         runCatching {
-            equalizer?.enabled = active
+            equalizer?.let { eq ->
+                st.bands.forEach { b ->
+                    runCatching { eq.setBandLevel(b.index.toShort(), b.levelMb.toShort()) }
+                }
+                eq.enabled = st.enabled
+            }
+        }
+        runCatching {
+            bassBoost?.let { bb ->
+                if (bb.strengthSupported) bb.setStrength(st.bassBoostStrength.toShort())
+                bb.enabled = st.enabled && st.bassBoostStrength > 0
+            }
+        }
+        runCatching {
+            loudnessEnhancer?.let { le ->
+                le.setTargetGain(st.loudnessGainMb)
+                le.enabled = st.enabled && st.loudnessGainMb > 0
+            }
+        }
+        runCatching {
             presetReverb?.let { rv ->
-                rv.preset = preset.toHardwarePreset()
-                rv.enabled = active && preset != ReverbPresetUi.OFF
+                rv.preset = st.reverbPreset.toHardwarePreset()
+                rv.enabled = st.enabled && st.reverbPreset != ReverbPresetUi.OFF
+            }
+        }
+    }
+
+    private fun persistCurrentState() {
+        val st = _state.value
+        scope.launch {
+            runCatching {
+                prefsRepo.saveDspSettings(
+                    PersistedDspSettings(
+                        enabled = st.enabled,
+                        presetIndex = st.presetIndex,
+                        bandLevelsMb = st.bands.map { it.levelMb },
+                        bassBoostStrength = st.bassBoostStrength,
+                        loudnessGainMb = st.loudnessGainMb,
+                        reverbPreset = st.reverbPreset
+                    )
+                )
             }
         }
     }

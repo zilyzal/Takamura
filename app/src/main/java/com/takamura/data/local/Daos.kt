@@ -26,6 +26,9 @@ interface MusicDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertPlayHistory(entity: PlayHistoryEntity)
 
+    @Query("DELETE FROM play_history")
+    suspend fun clearPlayHistory()
+
     @Query("SELECT * FROM playlists ORDER BY createdAtMs DESC")
     fun observePlaylists(): Flow<List<PlaylistEntity>>
 

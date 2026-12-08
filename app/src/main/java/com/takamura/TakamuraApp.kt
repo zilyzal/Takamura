@@ -26,7 +26,7 @@ class AppContainer(app: Application) {
         dao = database.musicDao(),
         prefsRepo = prefsRepo
     )
-    val audioEffectsController = AudioEffectsController()
+    val audioEffectsController = AudioEffectsController(prefsRepo)
     val playbackController = PlaybackController(app, musicRepository)
 }
 

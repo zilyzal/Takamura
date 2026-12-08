@@ -39,11 +39,15 @@ class PlaybackController(
 
     private var positionJob: Job? = null
     private var sleepTimerJob: Job? = null
+    private var fadeJob: Job? = null
 
     private var trackLookup: Map<Long, Track> = emptyMap()
     private var currentQueueTracks: List<Track> = emptyList()
     private var lastRecordedTrackId: Long = -1L
     private var pitchLocked: Boolean = true
+    private var smoothFadeEnabled: Boolean = true
+    private var sessionRestored: Boolean = false
+    private var lastSavedTickMs: Long = 0L
 
     private val _metaState = MutableStateFlow(PlaybackMetaState())
     val metaState: StateFlow<PlaybackMetaState> = _metaState.asStateFlow()
@@ -51,12 +55,57 @@ class PlaybackController(
     private val _progressState = MutableStateFlow(PlaybackProgressState())
     val progressState: StateFlow<PlaybackProgressState> = _progressState.asStateFlow()
 
+    fun setSmoothFadeEnabled(enabled: Boolean) {
+        smoothFadeEnabled = enabled
+    }
+
     fun updateTrackCatalog(tracks: List<Track>) {
         trackLookup = tracks.associateBy { it.id }
         _metaState.update { st ->
             val updatedCurrent = st.currentTrack?.let { cur -> trackLookup[cur.id] ?: cur }
             val updatedQueue = st.queue.map { q -> trackLookup[q.id] ?: q }
             st.copy(currentTrack = updatedCurrent, queue = updatedQueue)
+        }
+        if (!sessionRestored && tracks.isNotEmpty()) {
+            tryRestoreSavedSession()
+        }
+    }
+
+    private fun tryRestoreSavedSession() {
+        val mc = controller ?: return
+        if (sessionRestored) return
+        sessionRestored = true
+        if (mc.mediaItemCount > 0) return
+
+        scope.launch {
+            runCatching {
+                val saved = repository.prefsRepo.loadPlaybackSession()
+                if (saved.queueTrackIds.isEmpty()) return@runCatching
+                val restoredTracks = saved.queueTrackIds.mapNotNull { trackLookup[it] }
+                if (restoredTracks.isEmpty()) return@runCatching
+
+                val safeIndex = saved.currentIndex.coerceIn(0, restoredTracks.lastIndex)
+                val targetTrack = restoredTracks[safeIndex]
+                val safePos = saved.positionMs.coerceIn(0L, targetTrack.durationMs.coerceAtLeast(0L))
+
+                currentQueueTracks = restoredTracks
+                mc.setMediaItems(restoredTracks.map { it.toMediaItem() }, safeIndex, safePos)
+                mc.prepare()
+                mc.pause()
+                loadLyricsForCurrent(targetTrack.id)
+                syncFromPlayer(mc)
+            }
+        }
+    }
+
+    private fun saveSessionSnapshot(mc: MediaController?) {
+        val m = mc ?: return
+        if (currentQueueTracks.isEmpty() || m.mediaItemCount == 0) return
+        val ids = currentQueueTracks.map { it.id }
+        val idx = m.currentMediaItemIndex.coerceIn(0, (ids.size - 1).coerceAtLeast(0))
+        val pos = m.currentPosition.coerceAtLeast(0L)
+        scope.launch(Dispatchers.IO) {
+            runCatching { repository.prefsRepo.savePlaybackSession(ids, idx, pos) }
         }
     }
 
@@ -75,6 +124,9 @@ class PlaybackController(
                 pendingCommand?.let { cmd ->
                     pendingCommand = null
                     cmd(mc)
+                }
+                if (mc.mediaItemCount == 0 && trackLookup.isNotEmpty() && !sessionRestored) {
+                    tryRestoreSavedSession()
                 }
                 syncFromPlayer(mc)
                 startPositionTicker()
@@ -95,7 +147,10 @@ class PlaybackController(
 
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
-            controller?.let { syncFromPlayer(it) }
+            controller?.let {
+                syncFromPlayer(it)
+                if (!isPlaying) saveSessionSnapshot(it)
+            }
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
@@ -104,9 +159,9 @@ class PlaybackController(
                 mc.pause()
                 _metaState.update { it.copy(sleepAfterCurrentTrack = false) }
             }
-            // Clear A-B loop when switching tracks
-            _metaState.update { it.copy(loopPointAMs = null, loopPointBMs = null) }
+            _metaState.update { it.copy(loopPointAMs = null, loopPointBMs = null, lyricOffsetMs = 0L) }
             syncFromPlayer(mc)
+            saveSessionSnapshot(mc)
             val currentId = mediaItem?.mediaId?.toLongOrNull()
             if (currentId != null && currentId != lastRecordedTrackId) {
                 lastRecordedTrackId = currentId
@@ -134,7 +189,9 @@ class PlaybackController(
 
     fun playQueue(tracks: List<Track>, startIndex: Int, shuffle: Boolean = false) {
         if (tracks.isEmpty()) return
+        sessionRestored = true
         withController { mc ->
+            fadeJob?.cancel()
             val safeIdx = if (shuffle && tracks.size > 1) {
                 startIndex.takeIf { it in tracks.indices } ?: Random.nextInt(tracks.size)
             } else {
@@ -151,15 +208,18 @@ class PlaybackController(
 
             val selected = tracks[safeIdx]
             lastRecordedTrackId = selected.id
-            _metaState.update { it.copy(loopPointAMs = null, loopPointBMs = null) }
+            _metaState.update { it.copy(loopPointAMs = null, loopPointBMs = null, lyricOffsetMs = 0L) }
             scope.launch { repository.recordPlay(selected.id) }
             loadLyricsForCurrent(selected.id)
             syncFromPlayer(mc)
+            saveSessionSnapshot(mc)
         }
     }
 
     fun playSingleUri(uri: Uri) {
+        sessionRestored = true
         withController { mc ->
+            fadeJob?.cancel()
             val item = MediaItem.fromUri(uri)
             mc.volume = 1f
             mc.setMediaItem(item)
@@ -181,6 +241,7 @@ class PlaybackController(
             currentQueueTracks = mutable
             mc.addMediaItem(insertIdx, track.toMediaItem())
             syncFromPlayer(mc)
+            saveSessionSnapshot(mc)
         }
     }
 
@@ -193,15 +254,19 @@ class PlaybackController(
             currentQueueTracks = currentQueueTracks + track
             mc.addMediaItem(track.toMediaItem())
             syncFromPlayer(mc)
+            saveSessionSnapshot(mc)
         }
     }
 
     fun jumpToQueueIndex(index: Int) {
         withController { mc ->
             if (index in 0 until mc.mediaItemCount) {
+                fadeJob?.cancel()
+                mc.volume = 1f
                 mc.seekTo(index, 0L)
                 mc.play()
                 syncFromPlayer(mc)
+                saveSessionSnapshot(mc)
             }
         }
     }
@@ -214,6 +279,7 @@ class PlaybackController(
                 currentQueueTracks = mutable
                 mc.removeMediaItem(index)
                 syncFromPlayer(mc)
+                saveSessionSnapshot(mc)
             }
         }
     }
@@ -230,6 +296,7 @@ class PlaybackController(
             }
             mc.moveMediaItem(fromIndex, toIndex)
             syncFromPlayer(mc)
+            saveSessionSnapshot(mc)
         }
     }
 
@@ -244,6 +311,7 @@ class PlaybackController(
                 }
                 mc.removeMediaItems(cur + 1, count)
                 syncFromPlayer(mc)
+                saveSessionSnapshot(mc)
             }
         }
     }
@@ -263,7 +331,6 @@ class PlaybackController(
                     _metaState.update { it.copy(loopPointBMs = b) }
                     seekTo(a)
                 } else {
-                    // Too close to A: set a clean 8-second loop or clear
                     val fallbackB = (a + 8000L).coerceAtMost(dur)
                     if (fallbackB > a + 800L) {
                         _metaState.update { it.copy(loopPointBMs = fallbackB) }
@@ -281,23 +348,65 @@ class PlaybackController(
         _metaState.update { it.copy(loopPointAMs = null, loopPointBMs = null) }
     }
 
+    fun adjustLyricOffsetMs(deltaMs: Long) {
+        _metaState.update {
+            it.copy(lyricOffsetMs = (it.lyricOffsetMs + deltaMs).coerceIn(-3000L, 3000L))
+        }
+    }
+
+    fun resetLyricOffset() {
+        _metaState.update { it.copy(lyricOffsetMs = 0L) }
+    }
+
     fun togglePlayPause() {
         withController { mc ->
-            mc.volume = 1f
+            fadeJob?.cancel()
             if (mc.isPlaying) {
-                mc.pause()
+                if (smoothFadeEnabled) {
+                    fadeJob = scope.launch {
+                        for (step in 6 downTo 1) {
+                            mc.volume = (step / 6f) * (step / 6f)
+                            delay(24L)
+                        }
+                        mc.pause()
+                        mc.volume = 1f
+                        syncFromPlayer(mc)
+                        saveSessionSnapshot(mc)
+                    }
+                } else {
+                    mc.pause()
+                    mc.volume = 1f
+                    syncFromPlayer(mc)
+                    saveSessionSnapshot(mc)
+                }
             } else {
                 if (mc.playbackState == Player.STATE_ENDED && mc.mediaItemCount > 0) {
                     mc.seekTo(0, 0L)
                 }
-                mc.play()
+                if (smoothFadeEnabled) {
+                    mc.volume = 0.08f
+                    mc.play()
+                    syncFromPlayer(mc)
+                    fadeJob = scope.launch {
+                        for (step in 1..6) {
+                            mc.volume = (step / 6f)
+                            delay(24L)
+                        }
+                        mc.volume = 1f
+                    }
+                } else {
+                    mc.volume = 1f
+                    mc.play()
+                    syncFromPlayer(mc)
+                }
             }
-            syncFromPlayer(mc)
         }
     }
 
     fun skipNext() {
         withController { mc ->
+            fadeJob?.cancel()
+            mc.volume = 1f
             if (mc.hasNextMediaItem()) {
                 mc.seekToNextMediaItem()
             } else if (mc.mediaItemCount > 0) {
@@ -309,6 +418,8 @@ class PlaybackController(
 
     fun skipPrevious() {
         withController { mc ->
+            fadeJob?.cancel()
+            mc.volume = 1f
             if (mc.currentPosition > 3500L) {
                 mc.seekTo(0L)
             } else if (mc.hasPreviousMediaItem()) {
@@ -326,6 +437,11 @@ class PlaybackController(
         val clamped = positionMs.coerceIn(0L, maxDur.coerceAtLeast(0L))
         mc.seekTo(clamped)
         _progressState.update { it.copy(positionMs = clamped) }
+    }
+
+    fun seekByMs(deltaMs: Long) {
+        val current = _progressState.value.positionMs
+        seekTo(current + deltaMs)
     }
 
     fun toggleShuffle() {
@@ -392,7 +508,7 @@ class PlaybackController(
 
     private fun loadLyricsForCurrent(trackId: Long) {
         val track = trackLookup[trackId] ?: currentQueueTracks.firstOrNull { it.id == trackId } ?: return
-        _metaState.update { it.copy(lyrics = emptyList(), isSyncedLyrics = false) }
+        _metaState.update { it.copy(lyrics = emptyList(), isSyncedLyrics = false, lyricOffsetMs = 0L) }
         scope.launch {
             val (lines, synced) = repository.loadLyrics(track)
             if (_metaState.value.currentTrack?.id == trackId) {
@@ -410,7 +526,6 @@ class PlaybackController(
                     var pos = mc.currentPosition.coerceAtLeast(0L)
                     val dur = mc.duration.takeIf { it > 0L } ?: _progressState.value.durationMs
 
-                    // Seamless A-B studio loop enforcement
                     val meta = _metaState.value
                     val loopA = meta.loopPointAMs
                     val loopB = meta.loopPointBMs
@@ -423,6 +538,13 @@ class PlaybackController(
                         if (it.positionMs == pos && it.durationMs == dur) it
                         else PlaybackProgressState(positionMs = pos, durationMs = dur)
                     }
+
+                    val now = System.currentTimeMillis()
+                    if (now - lastSavedTickMs >= 4500L) {
+                        lastSavedTickMs = now
+                        saveSessionSnapshot(mc)
+                    }
+
                     delay(75L)
                 } else {
                     delay(300L)

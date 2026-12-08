@@ -19,6 +19,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 @OptIn(UnstableApi::class)
@@ -58,13 +59,23 @@ class TakamuraPlaybackService : MediaLibraryService() {
             }
         })
 
-        // Smart DSP <-> Hardware Offload handshake: automatically disable offload while DSP FX are active
+        // Live Skip-Silence Audio Processor control
+        serviceScope.launch {
+            app.container.prefsRepo.prefs
+                .map { it.skipSilenceEnabled }
+                .distinctUntilChanged()
+                .collect { skipSilence ->
+                    exo.skipSilenceEnabled = skipSilence
+                }
+        }
+
+        // Smart DSP <-> Hardware Offload handshake
         serviceScope.launch {
             combine(
                 app.container.prefsRepo.prefs,
                 fx.state
             ) { prefs, eqState ->
-                prefs.audioOffloadEnabled && !eqState.enabled
+                prefs.audioOffloadEnabled && !eqState.enabled && !prefs.skipSilenceEnabled
             }
                 .distinctUntilChanged()
                 .collect { useOffload ->
