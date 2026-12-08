@@ -37,6 +37,7 @@ import kotlin.random.Random
 @Immutable
 data class LibraryUiState(
     val allTracks: List<Track> = emptyList(),
+    val latestTracks: List<Track> = emptyList(),
     val filteredTracks: List<Track> = emptyList(),
     val forYouPicks: List<Track> = emptyList(),
     val favorites: List<Track> = emptyList(),
@@ -49,6 +50,8 @@ data class LibraryUiState(
     val artists: List<Artist> = emptyList(),
     val folders: List<MusicFolder> = emptyList(),
     val playlists: List<Playlist> = emptyList(),
+    val totalDurationMs: Long = 0L,
+    val totalPlayCount: Int = 0,
     val searchQuery: String = "",
     val sortOrder: SortOrder = SortOrder.TITLE,
     val hasAudioPermission: Boolean = false
@@ -87,8 +90,16 @@ class TakamuraViewModel(private val container: AppContainer) : ViewModel() {
         playback.connect()
 
         viewModelScope.launch {
+            var prefetched = false
             repo.tracksFlow.collect { tracks ->
                 playback.updateTrackCatalog(tracks)
+                if (!prefetched && tracks.isNotEmpty()) {
+                    prefetched = true
+                    launch(Dispatchers.IO) {
+                        val newest = tracks.sortedByDescending { it.dateAddedSec }
+                        artworkEngine.prefetchThumbs(newest, limit = 14)
+                    }
+                }
             }
         }
 
@@ -129,11 +140,13 @@ class TakamuraViewModel(private val container: AppContainer) : ViewModel() {
         searchQuery,
         permissionFlow
     ) { tracks, playlists, prefs, query, hasPerm ->
+        val latest = tracks.sortedByDescending { it.dateAddedSec }
+
         val sorted = when (prefs.sortOrder) {
             SortOrder.TITLE -> tracks.sortedBy { it.title.lowercase() }
             SortOrder.ARTIST -> tracks.sortedWith(compareBy({ it.artist.lowercase() }, { it.title.lowercase() }))
             SortOrder.ALBUM -> tracks.sortedWith(compareBy({ it.album.lowercase() }, { it.trackNumber }, { it.title.lowercase() }))
-            SortOrder.RECENTLY_ADDED -> tracks.sortedByDescending { it.dateAddedSec }
+            SortOrder.RECENTLY_ADDED -> latest
             SortOrder.DURATION -> tracks.sortedByDescending { it.durationMs }
             SortOrder.MOST_PLAYED -> tracks.sortedWith(compareByDescending<Track> { it.playCount }.thenBy { it.title.lowercase() })
         }
@@ -158,18 +171,21 @@ class TakamuraViewModel(private val container: AppContainer) : ViewModel() {
         val favorites = tracks.filter { it.isFavorite }
         val recentlyPlayed = tracks.filter { it.lastPlayedMs > 0L }
             .sortedByDescending { it.lastPlayedMs }
-            .take(16)
+            .take(24)
         val mostPlayed = tracks.filter { it.playCount > 0 }
             .sortedByDescending { it.playCount }
             .take(14)
         val forgottenGems = tracks.filter { it.playCount == 0 }
             .sortedBy { ((it.id xor (sessionSeed.toLong() + 17L)) * 2654435761L).toInt() }
             .take(18)
-        val freshlyAdded = tracks.sortedByDescending { it.dateAddedSec }.take(18)
+        val freshlyAdded = latest.take(18)
         val lossless = tracks.filter { it.isLossless }
+        val totalDuration = tracks.sumOf { it.durationMs }
+        val totalPlays = tracks.sumOf { it.playCount }
 
         LibraryUiState(
             allTracks = tracks,
+            latestTracks = latest,
             filteredTracks = filtered,
             forYouPicks = forYou,
             favorites = favorites,
@@ -182,6 +198,8 @@ class TakamuraViewModel(private val container: AppContainer) : ViewModel() {
             artists = repo.deriveArtists(tracks),
             folders = repo.deriveFolders(tracks),
             playlists = playlists,
+            totalDurationMs = totalDuration,
+            totalPlayCount = totalPlays,
             searchQuery = query,
             sortOrder = prefs.sortOrder,
             hasAudioPermission = hasPerm

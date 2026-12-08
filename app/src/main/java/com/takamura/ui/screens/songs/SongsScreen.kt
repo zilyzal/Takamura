@@ -430,6 +430,15 @@ fun SongsScreen(
                             .padding(top = 6.dp, bottom = bottomPadding + 8.dp, end = 2.dp)
                     )
                 }
+
+                val showScrollTop by remember { derivedStateOf { listState.firstVisibleItemIndex > 8 } }
+                com.takamura.ui.motion.ScrollToTopCapsule(
+                    visible = showScrollTop,
+                    onClick = { scope.launch { listState.animateScrollToItem(0) } },
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = if (showAlphaRail) 38.dp else 18.dp, bottom = bottomPadding + 10.dp)
+                )
             }
         }
     }

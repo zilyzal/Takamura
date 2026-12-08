@@ -113,14 +113,16 @@ import com.takamura.ui.components.HairlineDivider
 import com.takamura.ui.components.HeartBurstButton
 import com.takamura.ui.components.PrecisionWaveScrubber
 import com.takamura.ui.components.StudioRotaryKnob
-import com.takamura.ui.components.SumiCanvasBackdrop
 import com.takamura.ui.components.SumiCard
 import com.takamura.ui.components.TakamuraBottomSheet
 import com.takamura.ui.components.TakamuraSwitch
 import com.takamura.ui.components.bouncingClickable
 import com.takamura.ui.motion.AcousticPulsePlayButton
+import com.takamura.ui.motion.DoubleTapHeartBurstOverlay
 import com.takamura.ui.motion.InteractiveScratchVinyl
 import com.takamura.ui.motion.LiveMirroredVisualizer
+import com.takamura.ui.motion.MirageSilkBackdrop
+import com.takamura.ui.motion.MirageSmokeAura
 import com.takamura.ui.motion.RollingDigitText
 import com.takamura.ui.motion.prismalSpecularRim
 import com.takamura.ui.motion.prismalTouchRipple
@@ -172,11 +174,13 @@ fun NowPlayingSheet(
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val isLandscape = maxWidth > maxHeight
 
-        // Pure Sumi / Washi Canvas + Subtle Band-Free Top Radial Color Wash
-        SumiCanvasBackdrop(
-            glowColor = colors.glow,
+        // Mirage Orbiting Liquid Silk Mesh Backdrop (Band-free film-grain dithered AGSL, auto-pauses when paused)
+        MirageSilkBackdrop(
+            primaryGlow = colors.glow,
+            secondaryGlow = colors.accent,
+            isPlaying = playback.isPlaying && isFullyOpen,
             enabled = prefs.fluidShaderEnabled,
-            intensity = 0.34f
+            intensity = 0.36f
         )
 
         Column(
@@ -443,10 +447,15 @@ private fun CenterDynamicStage(
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .fillMaxWidth(0.86f)
+                                        .fillMaxWidth(0.88f)
                                         .aspectRatio(1f),
                                     contentAlignment = Alignment.Center
                                 ) {
+                                    MirageSmokeAura(
+                                        isPlaying = playback.isPlaying,
+                                        color = colors.accent,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
                                     InteractiveScratchVinyl(
                                         albumId = track.albumId,
                                         trackId = track.id,
@@ -456,7 +465,7 @@ private fun CenterDynamicStage(
                                         contentDescription = track.title,
                                         isPlaying = playback.isPlaying,
                                         onScratchDeltaMs = { delta -> viewModel.seekByMs(delta) },
-                                        modifier = Modifier.fillMaxSize()
+                                        modifier = Modifier.fillMaxSize(0.95f)
                                     )
                                 }
                                 Text(
@@ -477,7 +486,6 @@ private fun CenterDynamicStage(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(18.dp)
                             ) {
-                                // Compact floating glass album identity pill above wave stage
                                 Row(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(18.dp))
@@ -533,6 +541,11 @@ private fun CenterDynamicStage(
                                         .padding(horizontal = 16.dp, vertical = 14.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
+                                    MirageSmokeAura(
+                                        isPlaying = playback.isPlaying,
+                                        color = colors.accent,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
                                     LiveMirroredVisualizer(
                                         isPlaying = playback.isPlaying,
                                         primaryColor = colors.accent,
@@ -544,10 +557,33 @@ private fun CenterDynamicStage(
                         }
 
                         PlayerStageStyle.ARTWORK -> {
-                            CleanArtworkPagerStage(
-                                playback = playback,
-                                onJumpToIndex = { viewModel.jumpToQueueIndex(it) }
-                            )
+                            var heartBurstCount by remember { mutableIntStateOf(0) }
+                            var burstLovedState by remember { mutableStateOf(track.isFavorite) }
+                            val view = LocalView.current
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .pointerInput(track.id, track.isFavorite) {
+                                        detectTapGestures(
+                                            onDoubleTap = {
+                                                view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                                                burstLovedState = !track.isFavorite
+                                                heartBurstCount++
+                                                viewModel.toggleFavorite(track)
+                                            }
+                                        )
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                CleanArtworkPagerStage(
+                                    playback = playback,
+                                    onJumpToIndex = { viewModel.jumpToQueueIndex(it) }
+                                )
+                                DoubleTapHeartBurstOverlay(
+                                    triggerCount = heartBurstCount,
+                                    isLoved = burstLovedState
+                                )
+                            }
                         }
                     }
                 }
@@ -1068,6 +1104,11 @@ private fun InteractiveQueueStage(
         return
     }
 
+    val remainingMs = remember(queue, playback.currentIndex) {
+        val startIdx = playback.currentIndex.coerceIn(0, queue.lastIndex)
+        queue.subList(startIdx, queue.size).sumOf { it.durationMs }
+    }
+
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
@@ -1075,12 +1116,12 @@ private fun InteractiveQueueStage(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "UP NEXT · ${queue.size}",
+                text = "UP NEXT · ${queue.size} · ${formatDuration(remainingMs)}",
                 color = colors.textMuted,
                 fontFamily = TakamuraMonoFont,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
-                letterSpacing = 1.sp
+                letterSpacing = 0.8.sp
             )
             if (playback.currentIndex in 0 until queue.lastIndex) {
                 Text(

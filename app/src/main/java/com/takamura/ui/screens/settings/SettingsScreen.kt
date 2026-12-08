@@ -117,7 +117,7 @@ fun SettingsScreen(
                         Text("Settings", color = colors.textPrimary, fontSize = 24.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.6).sp)
                         Text("設定", color = colors.textMuted, fontSize = 12.sp, modifier = Modifier.padding(top = 2.dp))
                     }
-                    Text("TAKAMURA v6.0 SHIZUKA · ANDROID 17 · 120HZ", color = colors.textMuted, fontFamily = TakamuraMonoFont, fontSize = 10.5.sp)
+                    Text("TAKAMURA v6.1 KAZE · ANDROID 17 · 120HZ", color = colors.textMuted, fontFamily = TakamuraMonoFont, fontSize = 10.5.sp)
                 }
             }
         }

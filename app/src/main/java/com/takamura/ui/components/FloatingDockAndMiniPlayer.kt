@@ -108,7 +108,7 @@ import com.takamura.ui.motion.AnimatedHamburgerIcon
 import com.takamura.ui.motion.RollingDigitText
 import com.takamura.ui.motion.StaggeredReveal
 import com.takamura.ui.motion.concentricInnerRadius
-import com.takamura.ui.motion.prismalSpecularRim
+import com.takamura.ui.motion.miragePulsingRim
 import com.takamura.ui.motion.prismalTouchRipple
 import com.takamura.ui.theme.LocalReducedMotion
 import com.takamura.ui.theme.LocalTakamuraColors
@@ -494,13 +494,8 @@ fun ShojiNavigationDrawer(
     val colors = LocalTakamuraColors.current
     val view = LocalView.current
 
-    val totalHours = remember(library.allTracks) {
-        val ms = library.allTracks.sumOf { it.durationMs }
-        ms / 3_600_000.0
-    }
-    val totalSpins = remember(library.allTracks) {
-        library.allTracks.sumOf { it.playCount }
-    }
+    val totalHours = library.totalDurationMs / 3_600_000.0
+    val totalSpins = library.totalPlayCount
 
     androidx.compose.animation.AnimatedVisibility(
         visible = visible,
@@ -558,11 +553,11 @@ fun ShojiNavigationDrawer(
                             .border(1.dp, colors.accent.copy(alpha = 0.7f), RoundedCornerShape(10.dp)),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text("静", color = colors.accent, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                        Text("風", color = colors.accent, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                     }
                     Column {
                         Text("Takamura", color = colors.textPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                        Text("SHIZUKA · v6.0", color = colors.textMuted, fontFamily = TakamuraMonoFont, fontSize = 10.sp, letterSpacing = 1.sp)
+                        Text("KAZE · v6.1", color = colors.textMuted, fontFamily = TakamuraMonoFont, fontSize = 10.sp, letterSpacing = 1.sp)
                     }
                 }
 
@@ -934,7 +929,7 @@ fun HibikiFloatingIsland(
                 )
                 .clip(RoundedCornerShape(outerRadius))
                 .background(capsuleBg)
-                .prismalSpecularRim(cornerRadius = outerRadius, angleDeg = -58f, borderWidth = 1.25.dp)
+                .miragePulsingRim(cornerRadius = outerRadius, isPlaying = isPlaying, borderWidth = 1.4.dp)
                 .prismalTouchRipple(colors.accent.copy(alpha = 0.50f))
                 .pointerInput(track.id) {
                     detectVerticalDragGestures(

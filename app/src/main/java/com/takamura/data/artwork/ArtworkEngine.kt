@@ -59,6 +59,27 @@ class ArtworkEngine(private val context: Context) {
         knownMissingArt.clear()
     }
 
+    /**
+     * Proactively warms RAM LruCache for the first visible tracks on Dispatchers.IO
+     * to eliminate placeholder flashes on cold launch and fast 120Hz scrolling.
+     */
+    suspend fun prefetchThumbs(tracks: List<com.takamura.domain.model.Track>, limit: Int = 14) {
+        withContext(Dispatchers.IO) {
+            tracks.take(limit).forEach { track ->
+                if (peekMemory(track.albumId, track.id, Bucket.THUMB) == null) {
+                    loadArtwork(
+                        albumId = track.albumId,
+                        trackId = track.id,
+                        trackUri = track.contentUri,
+                        albumArtUri = track.artworkUri,
+                        filePath = track.filePath,
+                        bucket = Bucket.THUMB
+                    )
+                }
+            }
+        }
+    }
+
     suspend fun loadArtwork(
         albumId: Long,
         trackId: Long,

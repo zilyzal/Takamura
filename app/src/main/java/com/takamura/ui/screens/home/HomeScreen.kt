@@ -46,6 +46,7 @@ import com.takamura.ui.components.bouncingClickable
 import com.takamura.ui.motion.RollingDigitText
 import com.takamura.ui.theme.LocalTakamuraColors
 import com.takamura.ui.theme.TakamuraMonoFont
+import kotlinx.coroutines.launch
 
 private enum class LatestFeedFilter(val label: String) {
     LATEST("Latest"),
@@ -79,13 +80,9 @@ fun HomeScreen(
         LatestFeedFilter.entries.firstOrNull { it.name == filterName } ?: LatestFeedFilter.LATEST
     }
 
-    val latestSorted = remember(library.allTracks) {
-        library.allTracks.sortedByDescending { it.dateAddedSec }
-    }
-
-    val displayedTracks = remember(activeFilter, latestSorted, library.recentlyPlayed, library.favorites, library.losslessTracks) {
+    val displayedTracks = remember(activeFilter, library.latestTracks, library.recentlyPlayed, library.favorites, library.losslessTracks) {
         when (activeFilter) {
-            LatestFeedFilter.LATEST -> latestSorted
+            LatestFeedFilter.LATEST -> library.latestTracks
             LatestFeedFilter.RECENT -> library.recentlyPlayed
             LatestFeedFilter.LOVED -> library.favorites
             LatestFeedFilter.LOSSLESS -> library.losslessTracks
@@ -96,6 +93,11 @@ fun HomeScreen(
         onVisibleTracksChanged(displayedTracks)
     }
     val isSelectionMode = selectedTrackIds.isNotEmpty()
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val showScrollTop by remember {
+        androidx.compose.runtime.derivedStateOf { listState.firstVisibleItemIndex > 8 }
+    }
 
     if (library.allTracks.isEmpty()) {
         Box(
@@ -105,7 +107,7 @@ fun HomeScreen(
             contentAlignment = Alignment.Center
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("静", color = colors.accent, fontSize = 30.sp, fontWeight = FontWeight.Bold)
+                Text("風", color = colors.accent, fontSize = 30.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(10.dp))
                 Text("No Local Music Found", color = colors.textPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(6.dp))
@@ -245,33 +247,44 @@ fun HomeScreen(
                 }
             }
         } else {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = bottomPadding)
-            ) {
-                itemsIndexed(displayedTracks, key = { _, t -> t.id }) { idx, track ->
-                    val selected = track.id in selectedTrackIds
-                    TrackRowItem(
-                        track = track,
-                        isCurrent = playback.currentTrack?.id == track.id,
-                        isPlaying = playback.isPlaying,
-                        isSelectionMode = isSelectionMode,
-                        isSelected = selected,
-                        onClick = {
-                            if (isSelectionMode) {
-                                onToggleSelectTrack(track.id)
-                            } else {
-                                onPlayTrackList(displayedTracks, idx, false)
-                            }
-                        },
-                        onLongClick = { onToggleSelectTrack(track.id) },
-                        onMoreClick = { onTrackMore(track) },
-                        onPlayNext = { onPlayNext(track) },
-                        onToggleFavorite = { onToggleFavorite(track) },
-                        showDivider = idx < displayedTracks.lastIndex,
-                        modifier = Modifier.animateItem()
-                    )
+            Box(modifier = Modifier.fillMaxSize()) {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(bottom = bottomPadding)
+                ) {
+                    itemsIndexed(displayedTracks, key = { _, t -> t.id }) { idx, track ->
+                        val selected = track.id in selectedTrackIds
+                        TrackRowItem(
+                            track = track,
+                            isCurrent = playback.currentTrack?.id == track.id,
+                            isPlaying = playback.isPlaying,
+                            isSelectionMode = isSelectionMode,
+                            isSelected = selected,
+                            onClick = {
+                                if (isSelectionMode) {
+                                    onToggleSelectTrack(track.id)
+                                } else {
+                                    onPlayTrackList(displayedTracks, idx, false)
+                                }
+                            },
+                            onLongClick = { onToggleSelectTrack(track.id) },
+                            onMoreClick = { onTrackMore(track) },
+                            onPlayNext = { onPlayNext(track) },
+                            onToggleFavorite = { onToggleFavorite(track) },
+                            showDivider = idx < displayedTracks.lastIndex,
+                            modifier = Modifier.animateItem()
+                        )
+                    }
                 }
+
+                com.takamura.ui.motion.ScrollToTopCapsule(
+                    visible = showScrollTop,
+                    onClick = { scope.launch { listState.animateScrollToItem(0) } },
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 18.dp, bottom = bottomPadding + 10.dp)
+                )
             }
         }
     }

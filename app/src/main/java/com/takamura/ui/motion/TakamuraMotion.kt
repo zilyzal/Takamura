@@ -44,6 +44,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Icon
@@ -863,3 +866,367 @@ fun InteractiveScratchVinyl(
         }
     }
 }
+
+// =========================================================================================
+// 9. MIRAGE NEXT-GEN 2026 AGSL SHADERS (Adapted from AndroidPoet/mirage for 120Hz Android 17)
+// =========================================================================================
+
+private const val MIRAGE_SILK_MESH_AGSL = """
+    uniform float2 uRes;
+    uniform float uTime;
+    uniform float4 uBase;
+    uniform float4 uC1;
+    uniform float4 uC2;
+    uniform float uIntensity;
+
+    half4 main(float2 fragCoord) {
+        float2 uv = fragCoord / max(uRes, float2(1.0));
+        float aspect = uRes.x / max(uRes.y, 1.0);
+        float t = uTime * 0.35;
+
+        // Soft silk distortion inspired by AndroidPoet/mirage MeshGradient
+        float2 p = uv;
+        p.x += 0.045 * sin(t + p.y * 3.1) * cos(t * 0.6 + p.y * 2.2);
+        p.y += 0.045 * cos(t * 0.8 + p.x * 2.7);
+
+        float2 n1 = float2(0.5 + 0.28 * sin(t * 0.85), 0.22 + 0.14 * cos(t * 0.65));
+        float2 n2 = float2(0.5 + 0.30 * cos(t * 0.72 + 1.8), 0.42 + 0.18 * sin(t * 0.55 + 1.1));
+
+        float d1 = length(float2((p.x - n1.x) * aspect, p.y - n1.y));
+        float d2 = length(float2((p.x - n2.x) * aspect, p.y - n2.y));
+
+        float w1 = smoothstep(0.95, 0.0, d1);
+        float w2 = smoothstep(0.88, 0.0, d2) * 0.72;
+
+        float3 glow = (uC1.rgb * w1 + uC2.rgb * w2) / max(w1 + w2, 1.0);
+        float mixAmt = clamp((w1 * 0.68 + w2 * 0.52) * uIntensity, 0.0, 0.44);
+        float3 col = mix(uBase.rgb, glow, mixAmt);
+
+        // Micro film-grain IGN dither eliminates 8-bit OLED gradient banding completely
+        float ign = fract(52.9829189 * fract(dot(fragCoord, float2(0.06711056, 0.00583715)))) - 0.5;
+        col = clamp(col + ign * (1.2 / 255.0), 0.0, 1.0);
+        return half4(col, 1.0);
+    }
+"""
+
+private const val MIRAGE_PULSING_RIM_AGSL = """
+    uniform float2 uRes;
+    uniform float uRadius;
+    uniform float uBorderPx;
+    uniform float uTime;
+    uniform float uActive;
+    uniform float4 uAccent;
+    uniform float4 uRimBase;
+
+    float sdRoundedBox(float2 p, float2 b, float r) {
+        float2 q = abs(p) - b + r;
+        return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;
+    }
+
+    half4 main(float2 fragCoord) {
+        float2 halfSize = uRes * 0.5;
+        float2 p = fragCoord - halfSize;
+        float r = min(uRadius, min(halfSize.x, halfSize.y));
+        float d = sdRoundedBox(p, halfSize, r);
+
+        if (d > 0.0 || d < -(uBorderPx * 2.8)) {
+            return half4(0.0);
+        }
+
+        float edgeMask = 1.0 - smoothstep(0.0, uBorderPx * 1.9, -d);
+        float angle = atan(p.y, p.x);
+
+        // Dual orbiting specular spots + subtle acoustic heartbeat (adapted from Mirage PulsingBorder)
+        float orbit1 = pow(0.5 + 0.5 * cos(angle - uTime * 1.35), 5.0);
+        float orbit2 = pow(0.5 + 0.5 * cos(angle + uTime * 0.90 + 2.4), 6.0) * 0.65;
+        float beat = 0.78 + 0.22 * pow(abs(sin(uTime * 1.9)), 6.0);
+
+        float pulseMask = clamp((orbit1 + orbit2) * beat * uActive, 0.0, 1.0);
+        float3 col = mix(uRimBase.rgb, uAccent.rgb, pulseMask * 0.85);
+        float alpha = clamp((uRimBase.a * 0.52 + pulseMask * 0.62) * edgeMask, 0.0, 1.0);
+        return half4(col * alpha, alpha);
+    }
+"""
+
+private const val MIRAGE_SMOKE_RING_AGSL = """
+    uniform float2 uRes;
+    uniform float uTime;
+    uniform float4 uColor;
+    uniform float uEnergy;
+
+    float hash21(float2 p) {
+        p = fract(p * float2(123.34, 456.21));
+        p += dot(p, p + 45.32);
+        return fract(p.x * p.y);
+    }
+
+    float vnoise(float2 p) {
+        float2 i = floor(p);
+        float2 f = fract(p);
+        float2 u = f * f * (3.0 - 2.0 * f);
+        float a = hash21(i);
+        float b = hash21(i + float2(1.0, 0.0));
+        float c = hash21(i + float2(0.0, 1.0));
+        float d = hash21(i + float2(1.0, 1.0));
+        return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+    }
+
+    half4 main(float2 fragCoord) {
+        float2 uv = (fragCoord - uRes * 0.5) / max(min(uRes.x, uRes.y) * 0.5, 1.0);
+        float r = length(uv);
+        float a = atan(uv.y, uv.x);
+
+        float n = vnoise(float2(a * 2.4 + uTime * 0.45, r * 3.8 - uTime * 0.55));
+        n += 0.5 * vnoise(float2(a * 5.0 - uTime * 0.65, r * 6.5 + uTime * 0.4));
+        n *= 0.66;
+
+        float displaced = r + (n - 0.5) * 0.16 * uEnergy;
+        float ring = smoothstep(0.56, 0.84, displaced) * (1.0 - smoothstep(0.84, 1.04, displaced));
+        float alpha = clamp(ring * 0.46 * uEnergy * uColor.a, 0.0, 0.55);
+        return half4(uColor.rgb * alpha, alpha);
+    }
+"""
+
+/**
+ * Silky orbiting AGSL liquid color mesh backdrop (zero banding, pauses cleanly when paused).
+ */
+@Composable
+fun MirageSilkBackdrop(
+    primaryGlow: Color,
+    secondaryGlow: Color,
+    isPlaying: Boolean,
+    enabled: Boolean,
+    intensity: Float = 0.34f,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalTakamuraColors.current
+    val reducedMotion = LocalReducedMotion.current
+    if (!enabled || intensity <= 0.01f) {
+        Box(modifier = modifier.fillMaxSize().background(colors.background))
+        return
+    }
+
+    var shaderTime by remember { mutableFloatStateOf(1.2f) }
+    LaunchedEffect(isPlaying, reducedMotion) {
+        if (!isPlaying || reducedMotion) return@LaunchedEffect
+        var lastNs = 0L
+        while (true) {
+            withInfiniteAnimationFrameNanos { frameNs ->
+                if (lastNs != 0L) {
+                    val dt = (frameNs - lastNs) / 1_000_000_000f
+                    shaderTime = (shaderTime + dt) % 600f
+                }
+                lastNs = frameNs
+            }
+        }
+    }
+
+    val effectiveIntensity = if (colors.isLight) intensity * 0.44f else intensity
+    val shader = remember { RuntimeShader(MIRAGE_SILK_MESH_AGSL) }
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .drawWithCache {
+                val brush = ShaderBrush(shader)
+                onDrawBehind {
+                    shader.setFloatUniform("uRes", size.width.coerceAtLeast(1f), size.height.coerceAtLeast(1f))
+                    shader.setFloatUniform("uTime", shaderTime)
+                    shader.setFloatUniform("uBase", colors.background.red, colors.background.green, colors.background.blue, 1f)
+                    shader.setFloatUniform("uC1", primaryGlow.red, primaryGlow.green, primaryGlow.blue, 1f)
+                    shader.setFloatUniform("uC2", secondaryGlow.red, secondaryGlow.green, secondaryGlow.blue, 1f)
+                    shader.setFloatUniform("uIntensity", effectiveIntensity)
+                    drawRect(brush = brush)
+                }
+            }
+    )
+}
+
+/**
+ * Orbiting specular rim + acoustic heartbeat pulse around Floating Now Playing Island while playing.
+ */
+fun Modifier.miragePulsingRim(
+    cornerRadius: Dp,
+    isPlaying: Boolean,
+    borderWidth: Dp = 1.4.dp
+): Modifier = composed {
+    val colors = LocalTakamuraColors.current
+    val reducedMotion = LocalReducedMotion.current
+    var time by remember { mutableFloatStateOf(0.5f) }
+
+    val activeAmt by animateFloatAsState(
+        targetValue = if (isPlaying && !reducedMotion) 1f else 0f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
+        label = "pulsingRimActive"
+    )
+
+    LaunchedEffect(isPlaying, reducedMotion) {
+        if (!isPlaying || reducedMotion) return@LaunchedEffect
+        var lastNs = 0L
+        while (true) {
+            withInfiniteAnimationFrameNanos { frameNs ->
+                if (lastNs != 0L) {
+                    val dt = (frameNs - lastNs) / 1_000_000_000f
+                    time = (time + dt) % 600f
+                }
+                lastNs = frameNs
+            }
+        }
+    }
+
+    val rimBase = if (colors.isLight) Color(0xFF111114).copy(alpha = 0.24f) else Color.White.copy(alpha = 0.36f)
+    val shader = remember { RuntimeShader(MIRAGE_PULSING_RIM_AGSL) }
+
+    this.drawWithCache {
+        val brush = ShaderBrush(shader)
+        val radiusPx = cornerRadius.toPx()
+        val borderPx = borderWidth.toPx()
+        onDrawWithContent {
+            drawContent()
+            shader.setFloatUniform("uRes", size.width.coerceAtLeast(1f), size.height.coerceAtLeast(1f))
+            shader.setFloatUniform("uRadius", radiusPx)
+            shader.setFloatUniform("uBorderPx", borderPx)
+            shader.setFloatUniform("uTime", time)
+            shader.setFloatUniform("uActive", activeAmt)
+            shader.setFloatUniform("uAccent", colors.accent.red, colors.accent.green, colors.accent.blue, 1f)
+            shader.setFloatUniform("uRimBase", rimBase.red, rimBase.green, rimBase.blue, rimBase.alpha)
+            drawRect(brush = brush)
+        }
+    }
+}
+
+/**
+ * Swirling polar fBm smoke ring aura behind Turntable & Visualizer stages.
+ */
+@Composable
+fun MirageSmokeAura(
+    isPlaying: Boolean,
+    color: Color = LocalTakamuraColors.current.accent,
+    modifier: Modifier = Modifier
+) {
+    val reducedMotion = LocalReducedMotion.current
+    if (reducedMotion) return
+
+    var time by remember { mutableFloatStateOf(0f) }
+    val energy by animateFloatAsState(
+        targetValue = if (isPlaying) 1f else 0.15f,
+        animationSpec = spring(stiffness = Spring.StiffnessLow),
+        label = "smokeEnergy"
+    )
+
+    LaunchedEffect(isPlaying) {
+        if (!isPlaying) return@LaunchedEffect
+        var lastNs = 0L
+        while (true) {
+            withInfiniteAnimationFrameNanos { frameNs ->
+                if (lastNs != 0L) {
+                    val dt = (frameNs - lastNs) / 1_000_000_000f
+                    time = (time + dt) % 600f
+                }
+                lastNs = frameNs
+            }
+        }
+    }
+
+    val shader = remember { RuntimeShader(MIRAGE_SMOKE_RING_AGSL) }
+    Box(
+        modifier = modifier.drawWithCache {
+            val brush = ShaderBrush(shader)
+            onDrawBehind {
+                shader.setFloatUniform("uRes", size.width.coerceAtLeast(1f), size.height.coerceAtLeast(1f))
+                shader.setFloatUniform("uTime", time)
+                shader.setFloatUniform("uColor", color.red, color.green, color.blue, 1f)
+                shader.setFloatUniform("uEnergy", energy)
+                drawRect(brush = brush)
+            }
+        }
+    )
+}
+
+/**
+ * Glowing vermilion heart burst with expanding shockwave ring when double-tapping album art.
+ */
+@Composable
+fun DoubleTapHeartBurstOverlay(
+    triggerCount: Int,
+    isLoved: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalTakamuraColors.current
+    val progress = remember { Animatable(0f) }
+
+    LaunchedEffect(triggerCount) {
+        if (triggerCount == 0) return@LaunchedEffect
+        progress.snapTo(0.01f)
+        progress.animateTo(1f, tween(durationMillis = 520, easing = FastOutSlowInEasing))
+        progress.snapTo(0f)
+    }
+
+    val p = progress.value
+    if (p <= 0.005f) return
+
+    Box(modifier = modifier, contentAlignment = Alignment.Center) {
+        Canvas(modifier = Modifier.size(140.dp)) {
+            val ringR = size.minDimension * (0.20f + p * 0.34f)
+            val ringAlpha = (1f - p) * (1f - p) * 0.72f
+            drawCircle(
+                color = (if (isLoved) colors.shuRed else Color.White).copy(alpha = ringAlpha),
+                radius = ringR,
+                style = Stroke(width = (3.dp.toPx() * (1f - p * 0.6f)).coerceAtLeast(0.8f))
+            )
+        }
+        val scale = if (p < 0.35f) 0.55f + (p / 0.35f) * 0.65f else 1.2f - ((p - 0.35f) / 0.65f) * 0.25f
+        val alpha = if (p < 0.6f) 1f else ((1f - p) / 0.4f).coerceIn(0f, 1f)
+        Icon(
+            imageVector = if (isLoved) {
+                androidx.compose.material.icons.Icons.Rounded.Favorite
+            } else {
+                androidx.compose.material.icons.Icons.Rounded.FavoriteBorder
+            },
+            contentDescription = null,
+            tint = if (isLoved) colors.shuRed else Color.White,
+            modifier = Modifier
+                .size(64.dp)
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                    this.alpha = alpha
+                }
+        )
+    }
+}
+
+/**
+ * Crisp spring-reveal floating Scroll-to-Top button for long music lists.
+ */
+@Composable
+fun ScrollToTopCapsule(
+    visible: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalTakamuraColors.current
+    androidx.compose.animation.AnimatedVisibility(
+        visible = visible,
+        enter = scaleIn(initialScale = 0.7f, animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 700f)) + fadeIn(tween(150)),
+        exit = scaleOut(targetScale = 0.7f, animationSpec = tween(120)) + fadeOut(tween(110)),
+        modifier = modifier
+    ) {
+        Box(
+            modifier = Modifier
+                .size(42.dp)
+                .clip(CircleShape)
+                .background(colors.surfaceElevated.copy(alpha = 0.94f))
+                .border(0.8.dp, colors.hairline, CircleShape)
+                .bouncingClickable(scaleDown = 0.90f, onClick = onClick),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = androidx.compose.material.icons.Icons.Rounded.KeyboardArrowUp,
+                contentDescription = "Scroll to top",
+                tint = colors.textPrimary,
+                modifier = Modifier.size(22.dp)
+            )
+        }
+    }
+}
+

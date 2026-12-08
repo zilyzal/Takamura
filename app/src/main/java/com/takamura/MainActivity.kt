@@ -256,7 +256,7 @@ private fun TakamuraShizukaRoot(
 
     val sheetSpring = spring<Float>(
         dampingRatio = Spring.DampingRatioNoBouncy,
-        stiffness = Spring.StiffnessMediumLow
+        stiffness = 520f
     )
 
     val toggleSelectTrack: (Long) -> Unit = { id ->
@@ -307,9 +307,9 @@ private fun TakamuraShizukaRoot(
                     targetState = showSettings,
                     transitionSpec = {
                         if (targetState) {
-                            (fadeIn(tween(200)) + slideInVertically { it / 18 }) togetherWith fadeOut(tween(140))
+                            (fadeIn(tween(160)) + slideInVertically { it / 20 }) togetherWith fadeOut(tween(115))
                         } else {
-                            fadeIn(tween(180)) togetherWith (fadeOut(tween(160)) + slideOutVertically { it / 18 })
+                            fadeIn(tween(150)) togetherWith (fadeOut(tween(130)) + slideOutVertically { it / 20 })
                         }
                     },
                     label = "rootSettingsSwitch"
@@ -356,7 +356,7 @@ private fun TakamuraShizukaRoot(
                                     }
                                 )
 
-                                // Directional Content Switcher across all 6 flat tabs
+                                // Directional Content Switcher across all 6 flat tabs (Kaze ultra-snappy tuning)
                                 AnimatedContent(
                                     targetState = selectedTab,
                                     transitionSpec = {
@@ -364,10 +364,10 @@ private fun TakamuraShizukaRoot(
                                         (slideInHorizontally(
                                             animationSpec = spring(
                                                 dampingRatio = Spring.DampingRatioNoBouncy,
-                                                stiffness = Spring.StiffnessMediumLow
+                                                stiffness = 680f
                                             )
-                                        ) { fullW -> (fullW * 0.14f * dir).toInt() } + fadeIn(tween(200))) togetherWith
-                                            (slideOutHorizontally(tween(150)) { fullW -> (-fullW * 0.10f * dir).toInt() } + fadeOut(tween(130)))
+                                        ) { fullW -> (fullW * 0.10f * dir).toInt() } + fadeIn(tween(145))) togetherWith
+                                            (slideOutHorizontally(tween(110)) { fullW -> (-fullW * 0.08f * dir).toInt() } + fadeOut(tween(105)))
                                     },
                                     label = "shizukaTabSwitch",
                                     modifier = Modifier
@@ -652,6 +652,7 @@ private fun TakamuraShizukaRoot(
     }
 
     // Track Options Modal
+    val context = androidx.compose.ui.platform.LocalContext.current
     optionsContext?.let { (selected, playlistContextId) ->
         val liveTrack = library.allTracks.firstOrNull { it.id == selected.id } ?: selected
         TrackOptionsBottomSheet(
@@ -670,6 +671,27 @@ private fun TakamuraShizukaRoot(
             onCreatePlaylistAndAdd = { name -> viewModel.createPlaylistAndAddTrack(name, liveTrack.id) },
             onRemoveFromCurrentPlaylist = playlistContextId?.let { plId ->
                 { viewModel.removeTrackFromPlaylist(plId, liveTrack.id) }
+            },
+            onGoToAlbum = {
+                viewModel.setSearchQuery(liveTrack.album)
+                isSearchActive = true
+                selectedTabName = ShizukaTab.TRACKS.name
+            },
+            onGoToArtist = {
+                viewModel.setSearchQuery(liveTrack.artist)
+                isSearchActive = true
+                selectedTabName = ShizukaTab.TRACKS.name
+            },
+            onShare = {
+                runCatching {
+                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                        type = liveTrack.mimeType.ifBlank { "audio/*" }
+                        putExtra(Intent.EXTRA_STREAM, liveTrack.contentUri)
+                        putExtra(Intent.EXTRA_SUBJECT, "${liveTrack.title} — ${liveTrack.artist}")
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    context.startActivity(Intent.createChooser(shareIntent, "Share \"${liveTrack.title}\""))
+                }
             }
         )
     }
@@ -733,11 +755,11 @@ private fun PermissionOnboardingStage(
                         .border(1.dp, colors.accent.copy(alpha = 0.7f), RoundedCornerShape(14.dp)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text("静", color = colors.accent, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                    Text("風", color = colors.accent, fontSize = 24.sp, fontWeight = FontWeight.Bold)
                 }
                 Spacer(Modifier.height(16.dp))
                 Text(
-                    text = "TAKAMURA · SHIZUKA v6.0",
+                    text = "TAKAMURA · KAZE v6.1",
                     color = colors.textMuted,
                     fontFamily = TakamuraMonoFont,
                     fontSize = 10.5.sp,

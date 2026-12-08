@@ -126,7 +126,7 @@ private const val SUMI_RADIAL_AURA_AGSL = """
  * - Semantic accessibility Role support
  */
 fun Modifier.bouncingClickable(
-    scaleDown: Float = 0.97f,
+    scaleDown: Float = 0.955f,
     haptic: Boolean = true,
     enabled: Boolean = true,
     role: Role = Role.Button,
@@ -140,7 +140,7 @@ fun Modifier.bouncingClickable(
         targetValue = if (pressed && enabled && !reducedMotion) scaleDown else 1f,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = Spring.StiffnessMedium
+            stiffness = 1050f
         ),
         label = "tapScale"
     )

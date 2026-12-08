@@ -31,14 +31,17 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.QueuePlayNext
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -378,7 +381,10 @@ fun TrackOptionsBottomSheet(
     onInspectAudio: () -> Unit,
     onAddToPlaylist: (Long) -> Unit,
     onCreatePlaylistAndAdd: (String) -> Unit,
-    onRemoveFromCurrentPlaylist: (() -> Unit)? = null
+    onRemoveFromCurrentPlaylist: (() -> Unit)? = null,
+    onGoToAlbum: (() -> Unit)? = null,
+    onGoToArtist: (() -> Unit)? = null,
+    onShare: (() -> Unit)? = null
 ) {
     val colors = LocalTakamuraColors.current
     var showPlaylistPicker by remember { mutableStateOf(false) }
@@ -458,6 +464,21 @@ fun TrackOptionsBottomSheet(
                 if (onRemoveFromCurrentPlaylist != null) {
                     OptionActionRow(Icons.Rounded.DeleteOutline, "Remove from This Playlist", colors.shuRed) {
                         onRemoveFromCurrentPlaylist(); onDismiss()
+                    }
+                }
+                if (onGoToAlbum != null) {
+                    OptionActionRow(androidx.compose.material.icons.Icons.Rounded.Album, "Go to Album", colors.textSecondary) {
+                        onDismiss(); onGoToAlbum()
+                    }
+                }
+                if (onGoToArtist != null) {
+                    OptionActionRow(androidx.compose.material.icons.Icons.Rounded.Person, "Go to Artist", colors.textSecondary) {
+                        onDismiss(); onGoToArtist()
+                    }
+                }
+                if (onShare != null) {
+                    OptionActionRow(androidx.compose.material.icons.Icons.Rounded.Share, "Share Audio File", colors.textSecondary) {
+                        onDismiss(); onShare()
                     }
                 }
                 OptionActionRow(Icons.Rounded.Info, "Audio Signal & File Info", colors.textSecondary) {

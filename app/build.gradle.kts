@@ -20,8 +20,8 @@ android {
         applicationId = "com.takamura"
         minSdk = 33
         targetSdk = 37
-        versionCode = 8
-        versionName = "6.0.0"
+        versionCode = 9
+        versionName = "6.1.0"
     }
 
     buildTypes {
