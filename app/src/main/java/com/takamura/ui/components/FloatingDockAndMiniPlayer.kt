@@ -6,7 +6,6 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.withInfiniteAnimationFrameNanos
@@ -27,33 +26,47 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Album
-import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Equalizer
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.QueuePlayNext
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material3.Icon
@@ -73,7 +86,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
@@ -90,6 +102,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.takamura.domain.model.ThemePreset
 import com.takamura.domain.model.Track
+import com.takamura.domain.model.UiFontScale
 import com.takamura.ui.LibraryUiState
 import com.takamura.ui.motion.AnimatedHamburgerIcon
 import com.takamura.ui.motion.RollingDigitText
@@ -105,288 +118,399 @@ import com.takamura.ui.theme.TakamuraTouch
 import kotlinx.coroutines.launch
 
 /**
- * Takamura v5.0 "HIBIKI · 響" Spatial Architecture (Replaces old 4-tab bottom bar):
- * - STAGE (舞台): 3D Spotlight Carousel + Japanese Tatami Bento Grid + Smart Mixes
- * - CRATE (盤面): Visual Gallery (Albums, Artists, Playlists) with Parallax Detail
- * - INDEX (目録): High-speed Tracks & Folders Catalogue + Fisheye Alpha Rail
+ * Takamura v6.0 "SHIZUKA · 静" Flat Editorial Tabs:
+ * - Zero double-nested tabs, single clean English word per tab so text NEVER wraps or clips at any font scale!
  */
-enum class HibikiSpace(
+enum class ShizukaTab(
     val label: String,
     val jpLabel: String,
     val icon: ImageVector
 ) {
-    STAGE("Stage", "舞台", Icons.Rounded.AutoAwesome),
-    CRATE("Crate", "盤面", Icons.Rounded.Album),
-    INDEX("Index", "目録", Icons.Rounded.LibraryMusic)
+    LATEST("Latest", "最新", Icons.Rounded.Schedule),
+    TRACKS("Tracks", "楽曲", Icons.Rounded.LibraryMusic),
+    ALBUMS("Albums", "盤面", Icons.Rounded.Album),
+    ARTISTS("Artists", "奏者", Icons.Rounded.Person),
+    PLAYLISTS("Playlists", "選曲", Icons.AutoMirrored.Rounded.QueueMusic),
+    FOLDERS("Folders", "階層", Icons.Rounded.Folder)
 }
 
 /**
- * Floating Liquid-Glass Top Navigation Chrome:
- * - Animated Hamburger <-> Cross Menu trigger
- * - Sliding Liquid-Glass 3-Space Pill Switcher with Prismal AGSL specular rim
- * - Morphing Inline Search Bar
+ * Calm, Unboxed Japanese Top Chrome + Scrollable Editorial Tab Rail:
+ * - Follows impeccable/distill & impeccable/quieter: zero noisy bordered pills in the header.
+ * - Adapts fluidly to ANY phone system font scale without clipping.
  */
 @Composable
-fun HibikiTopBar(
-    selectedSpace: HibikiSpace,
+fun ShizukaHeader(
+    selectedTab: ShizukaTab,
     isDrawerOpen: Boolean,
     isSearchActive: Boolean,
     searchQuery: String,
+    eqEnabled: Boolean,
+    selectedCount: Int,
     onToggleDrawer: () -> Unit,
-    onSelectSpace: (HibikiSpace) -> Unit,
+    onSelectTab: (ShizukaTab) -> Unit,
+    onOpenSoundStudio: () -> Unit,
     onToggleSearch: (Boolean) -> Unit,
     onSearchQueryChange: (String) -> Unit,
+    onClearSelection: () -> Unit,
+    onSelectAllVisible: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = LocalTakamuraColors.current
     val view = LocalView.current
+    val tabRowState = rememberLazyListState()
 
-    val glassFill = if (colors.isLight) {
-        colors.surface.copy(alpha = 0.94f)
-    } else {
-        colors.surfaceElevated.copy(alpha = 0.92f)
+    LaunchedEffect(selectedTab) {
+        tabRowState.animateScrollToItem(selectedTab.ordinal)
     }
 
-    Box(
+    Column(
         modifier = modifier
             .fillMaxWidth()
-            .background(
-                Brush.verticalGradient(
-                    0.0f to colors.background,
-                    0.78f to colors.background.copy(alpha = 0.92f),
-                    1.0f to Color.Transparent
-                )
-            )
+            .background(colors.background)
             .statusBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 10.dp)
     ) {
-        AnimatedContent(
-            targetState = isSearchActive,
-            transitionSpec = {
-                (fadeIn(tween(200)) + scaleIn(initialScale = 0.96f, animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy))) togetherWith
-                    (fadeOut(tween(150)) + scaleOut(targetScale = 0.96f, animationSpec = tween(150)))
-            },
-            label = "topBarSearchMorph"
-        ) { searching ->
-            if (searching) {
-                val focusRequester = remember { FocusRequester() }
-                LaunchedEffect(Unit) {
-                    runCatching { focusRequester.requestFocus() }
-                }
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .clip(CircleShape)
-                        .background(glassFill)
-                        .prismalSpecularRim(cornerRadius = 24.dp, borderWidth = 1.2.dp)
-                        .padding(horizontal = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Search,
-                        contentDescription = null,
-                        tint = colors.accent,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                        if (searchQuery.isEmpty()) {
-                            Text(
-                                text = "Search tracks, albums, artists, FLAC…",
-                                color = colors.textMuted,
-                                fontSize = 14.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        BasicTextField(
-                            value = searchQuery,
-                            onValueChange = onSearchQueryChange,
-                            singleLine = true,
-                            textStyle = TextStyle(
-                                fontFamily = TakamuraSansFont,
-                                fontSize = 14.5.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = colors.textPrimary
-                            ),
-                            cursorBrush = SolidColor(colors.accent),
+        // Row 1: Top App Bar (Normal / Search Morph / Multi-Select Header)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 6.dp)
+        ) {
+            AnimatedContent(
+                targetState = when {
+                    selectedCount > 0 -> 2
+                    isSearchActive -> 1
+                    else -> 0
+                },
+                transitionSpec = {
+                    (fadeIn(tween(180)) + scaleIn(initialScale = 0.97f, animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy))) togetherWith
+                        (fadeOut(tween(130)) + scaleOut(targetScale = 0.97f, animationSpec = tween(130)))
+                },
+                label = "shizukaTopBarMode"
+            ) { mode ->
+                when (mode) {
+                    2 -> {
+                        // Multi-Select Header
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .focusRequester(focusRequester)
-                        )
-                    }
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .bouncingClickable {
-                                if (searchQuery.isNotEmpty()) {
-                                    onSearchQueryChange("")
-                                } else {
-                                    onToggleSearch(false)
-                                }
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = "Close search",
-                            tint = colors.textSecondary,
-                            modifier = Modifier.size(19.dp)
-                        )
-                    }
-                }
-            } else {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    // Left: Animated Shoji Menu Button
-                    Box(
-                        modifier = Modifier
-                            .size(TakamuraTouch.min)
-                            .clip(CircleShape)
-                            .background(glassFill)
-                            .prismalSpecularRim(cornerRadius = 24.dp, borderWidth = 1.1.dp)
-                            .bouncingClickable(scaleDown = 0.92f, onClick = onToggleDrawer),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        AnimatedHamburgerIcon(
-                            isOpen = isDrawerOpen,
-                            tint = if (isDrawerOpen) colors.accent else colors.textPrimary
-                        )
-                    }
-
-                    // Center: Liquid-Glass Sliding 3-Space Pill Switcher
-                    BoxWithConstraints(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp)
-                            .clip(CircleShape)
-                            .background(glassFill)
-                            .prismalSpecularRim(cornerRadius = 24.dp, borderWidth = 1.15.dp)
-                            .padding(4.dp)
-                    ) {
-                        val spaces = HibikiSpace.entries
-                        val slotW = maxWidth / spaces.size
-                        val selectedIdx = spaces.indexOf(selectedSpace).coerceAtLeast(0)
-                        val indicatorOffset by animateDpAsState(
-                            targetValue = slotW * selectedIdx,
-                            animationSpec = spring(
-                                dampingRatio = Spring.DampingRatioNoBouncy,
-                                stiffness = Spring.StiffnessMediumLow
-                            ),
-                            label = "spacePillSlide"
-                        )
-
-                        // Active Sliding Lens
-                        Box(
-                            modifier = Modifier
-                                .offset(x = indicatorOffset)
-                                .width(slotW)
-                                .fillMaxHeight()
-                                .clip(CircleShape)
-                                .background(colors.primaryButton)
-                                .prismalSpecularRim(
-                                    cornerRadius = 20.dp,
-                                    borderWidth = 0.9.dp,
-                                    tint = colors.accent.copy(alpha = 0.35f)
-                                )
-                        )
-
-                        Row(modifier = Modifier.fillMaxSize()) {
-                            spaces.forEach { space ->
-                                val isSelected = space == selectedSpace
-                                val labelColor by animateColorAsState(
-                                    targetValue = if (isSelected) colors.onPrimaryButton else colors.textSecondary,
-                                    animationSpec = spring(stiffness = Spring.StiffnessMedium),
-                                    label = "spaceLabel_${space.name}"
-                                )
+                                .heightIn(min = 48.dp)
+                                .padding(horizontal = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
                                 Box(
                                     modifier = Modifier
-                                        .weight(1f)
-                                        .fillMaxHeight()
+                                        .size(TakamuraTouch.min)
                                         .clip(CircleShape)
-                                        .clickable(
-                                            interactionSource = remember { MutableInteractionSource() },
-                                            indication = null,
-                                            role = Role.Tab
-                                        ) {
-                                            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                                            onSelectSpace(space)
-                                        },
+                                        .bouncingClickable(onClick = onClearSelection),
                                     contentAlignment = Alignment.Center
                                 ) {
+                                    Icon(Icons.Rounded.Close, "Cancel selection", tint = colors.textPrimary, modifier = Modifier.size(22.dp))
+                                }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    RollingDigitText(
+                                        text = selectedCount.toString(),
+                                        color = colors.accent,
+                                        fontSize = 18.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
                                     Text(
-                                        text = space.label,
-                                        color = labelColor,
-                                        fontSize = 13.sp,
-                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                        text = "selected",
+                                        color = colors.textPrimary,
+                                        fontSize = 16.sp,
+                                        fontWeight = FontWeight.SemiBold,
                                         maxLines = 1
+                                    )
+                                }
+                            }
+
+                            Box(
+                                modifier = Modifier
+                                    .size(TakamuraTouch.min)
+                                    .clip(CircleShape)
+                                    .bouncingClickable(onClick = onSelectAllVisible),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Rounded.SelectAll, "Select all", tint = colors.textPrimary, modifier = Modifier.size(22.dp))
+                            }
+                        }
+                    }
+
+                    1 -> {
+                        // Clean Morph-to-Search Bar
+                        val focusRequester = remember { FocusRequester() }
+                        LaunchedEffect(Unit) {
+                            runCatching { focusRequester.requestFocus() }
+                        }
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .padding(horizontal = 4.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(colors.surfaceElevated)
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Search,
+                                contentDescription = null,
+                                tint = colors.accent,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                                if (searchQuery.isEmpty()) {
+                                    Text(
+                                        text = "Search songs, albums, artists…",
+                                        color = colors.textMuted,
+                                        fontSize = 14.5.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                BasicTextField(
+                                    value = searchQuery,
+                                    onValueChange = onSearchQueryChange,
+                                    singleLine = true,
+                                    textStyle = TextStyle(
+                                        fontFamily = TakamuraSansFont,
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = colors.textPrimary
+                                    ),
+                                    cursorBrush = SolidColor(colors.accent),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .focusRequester(focusRequester)
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .bouncingClickable {
+                                        if (searchQuery.isNotEmpty()) {
+                                            onSearchQueryChange("")
+                                        } else {
+                                            onToggleSearch(false)
+                                        }
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "Close search",
+                                    tint = colors.textSecondary,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    else -> {
+                        // Calm Unboxed Editorial Top Bar
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(TakamuraTouch.min)
+                                        .clip(CircleShape)
+                                        .bouncingClickable(scaleDown = 0.92f, onClick = onToggleDrawer),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    AnimatedHamburgerIcon(
+                                        isOpen = isDrawerOpen,
+                                        tint = if (isDrawerOpen) colors.accent else colors.textPrimary
+                                    )
+                                }
+
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                                ) {
+                                    Text(
+                                        text = "Takamura",
+                                        color = colors.textPrimary,
+                                        fontSize = 20.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        letterSpacing = (-0.5).sp,
+                                        maxLines = 1
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .size(6.dp)
+                                            .clip(CircleShape)
+                                            .background(colors.accent)
+                                    )
+                                }
+                            }
+
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(TakamuraTouch.min)
+                                        .clip(CircleShape)
+                                        .background(if (eqEnabled) colors.accent.copy(alpha = 0.14f) else Color.Transparent)
+                                        .bouncingClickable(scaleDown = 0.92f, onClick = onOpenSoundStudio),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.GraphicEq,
+                                        contentDescription = "Sound Studio EQ",
+                                        tint = if (eqEnabled) colors.accent else colors.textSecondary,
+                                        modifier = Modifier.size(21.dp)
+                                    )
+                                }
+
+                                Box(
+                                    modifier = Modifier
+                                        .size(TakamuraTouch.min)
+                                        .clip(CircleShape)
+                                        .bouncingClickable(scaleDown = 0.92f) { onToggleSearch(true) },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Search,
+                                        contentDescription = "Search library",
+                                        tint = colors.textPrimary,
+                                        modifier = Modifier.size(22.dp)
                                     )
                                 }
                             }
                         }
                     }
+                }
+            }
+        }
 
-                    // Right: Morph-to-Search Button
-                    Box(
+        // Row 2: Zero-Clip Horizontally Scrollable Editorial Tab Rail
+        if (selectedCount == 0) {
+            LazyRow(
+                state = tabRowState,
+                contentPadding = PaddingValues(horizontal = 18.dp),
+                horizontalArrangement = Arrangement.spacedBy(22.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                items(ShizukaTab.entries, key = { it.name }) { tab ->
+                    val active = tab == selectedTab
+                    val labelColor by animateColorAsState(
+                        targetValue = if (active) colors.textPrimary else colors.textMuted,
+                        animationSpec = spring(stiffness = Spring.StiffnessMedium),
+                        label = "tabColor_${tab.name}"
+                    )
+                    val indicatorWidth by animateDpAsState(
+                        targetValue = if (active) 20.dp else 0.dp,
+                        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium),
+                        label = "tabBar_${tab.name}"
+                    )
+
+                    Column(
                         modifier = Modifier
-                            .size(TakamuraTouch.min)
-                            .clip(CircleShape)
-                            .background(glassFill)
-                            .prismalSpecularRim(cornerRadius = 24.dp, borderWidth = 1.1.dp)
-                            .bouncingClickable(scaleDown = 0.92f) { onToggleSearch(true) },
-                        contentAlignment = Alignment.Center
+                            .heightIn(min = 38.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                role = Role.Tab
+                            ) {
+                                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                onSelectTab(tab)
+                            }
+                            .padding(vertical = 6.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Search,
-                            contentDescription = "Search music",
-                            tint = colors.textPrimary,
-                            modifier = Modifier.size(21.dp)
+                        Text(
+                            text = tab.label,
+                            color = labelColor,
+                            fontSize = 14.5.sp,
+                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                        Spacer(Modifier.height(5.dp))
+                        Box(
+                            modifier = Modifier
+                                .width(indicatorWidth)
+                                .height(2.5.dp)
+                                .clip(CircleShape)
+                                .background(colors.accent)
                         )
                     }
                 }
             }
         }
+
+        HairlineDivider()
     }
 }
 
 /**
- * Full-height Japanese Shoji Slide-Out Navigation Drawer:
- * - Architectural Hanko mark, Staggered Space & Studio navigation, live telemetry,
- *   and instant 1-tap Japanese Colorway Orb Switcher!
+ * Calm Architectural Japanese Shoji Slide-Out Drawer:
+ * - Live Listening Insights (Tracks, Hours, Lossless, Spins)
+ * - Built-in Text Size quick selector (fixes large phone font comfort instantly!)
+ * - 7 Japanese Colorway orbs (including Light Washi Paper)
+ * - Quick Space navigation, Sound Studio EQ, Settings & Rescan
  */
 @Composable
 fun ShojiNavigationDrawer(
     visible: Boolean,
-    selectedSpace: HibikiSpace,
+    selectedTab: ShizukaTab,
     library: LibraryUiState,
     currentTheme: ThemePreset,
+    currentFontScale: UiFontScale,
     eqEnabled: Boolean,
     onDismiss: () -> Unit,
-    onSelectSpace: (HibikiSpace) -> Unit,
+    onSelectTab: (ShizukaTab) -> Unit,
     onOpenSoundStudio: () -> Unit,
     onOpenSettings: () -> Unit,
     onSelectTheme: (ThemePreset) -> Unit,
+    onSelectFontScale: (UiFontScale) -> Unit,
     onRescan: () -> Unit
 ) {
     val colors = LocalTakamuraColors.current
     val view = LocalView.current
 
-    // Dimmed architectural scrim
+    val totalHours = remember(library.allTracks) {
+        val ms = library.allTracks.sumOf { it.durationMs }
+        ms / 3_600_000.0
+    }
+    val totalSpins = remember(library.allTracks) {
+        library.allTracks.sumOf { it.playCount }
+    }
+
     androidx.compose.animation.AnimatedVisibility(
         visible = visible,
-        enter = fadeIn(tween(260)),
-        exit = fadeOut(tween(200))
+        enter = fadeIn(tween(240)),
+        exit = fadeOut(tween(180))
     ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = if (colors.isLight) 0.36f else 0.66f))
+                .background(Color.Black.copy(alpha = if (colors.isLight) 0.34f else 0.64f))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -395,181 +519,179 @@ fun ShojiNavigationDrawer(
         )
     }
 
-    // Slide-out Shoji Panel
     androidx.compose.animation.AnimatedVisibility(
         visible = visible,
         enter = slideInHorizontally(
             animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow)
-        ) { -it } + fadeIn(tween(200)),
-        exit = slideOutHorizontally(
-            animationSpec = tween(220)
-        ) { -it } + fadeOut(tween(180))
+        ) { -it } + fadeIn(tween(180)),
+        exit = slideOutHorizontally(tween(200)) { -it } + fadeOut(tween(160))
     ) {
-        val drawerShape = RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp)
+        val drawerShape = RoundedCornerShape(topEnd = 24.dp, bottomEnd = 24.dp)
         Column(
             modifier = Modifier
                 .fillMaxHeight()
-                .fillMaxWidth(0.82f)
+                .fillMaxWidth(0.84f)
                 .clip(drawerShape)
                 .background(colors.sheetBackground)
-                .prismalSpecularRim(cornerRadius = 28.dp, angleDeg = 12f, borderWidth = 1.2.dp)
+                .border(0.7.dp, colors.hairline, drawerShape)
                 .statusBarsPadding()
                 .navigationBarsPadding()
-                .padding(horizontal = 22.dp, vertical = 18.dp),
-            verticalArrangement = Arrangement.SpaceBetween
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
-                // Brand Header with Vermilion Hanko Seal
+            // Brand Header with Calm Vermilion Hanko Mark
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(40.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(colors.accent.copy(alpha = 0.16f))
-                                .border(1.2.dp, colors.accent, RoundedCornerShape(10.dp)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = "響",
-                                color = colors.accent,
-                                fontSize = 19.sp,
-                                fontWeight = FontWeight.ExtraBold
-                            )
-                        }
-                        Column {
-                            Text(
-                                text = "TAKAMURA",
-                                color = colors.textPrimary,
-                                fontSize = 17.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                letterSpacing = 1.4.sp
-                            )
-                            Text(
-                                text = "HIBIKI · v5.0 HI-FI",
-                                color = colors.textMuted,
-                                fontFamily = TakamuraMonoFont,
-                                fontSize = 10.sp,
-                                letterSpacing = 0.8.sp
-                            )
-                        }
-                    }
-
                     Box(
                         modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(colors.subtleSurface)
-                            .bouncingClickable(onClick = onDismiss),
+                            .size(38.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(colors.accent.copy(alpha = 0.14f))
+                            .border(1.dp, colors.accent.copy(alpha = 0.7f), RoundedCornerShape(10.dp)),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(Icons.Rounded.Close, "Close menu", tint = colors.textPrimary, modifier = Modifier.size(19.dp))
+                        Text("静", color = colors.accent, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Column {
+                        Text("Takamura", color = colors.textPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                        Text("SHIZUKA · v6.0", color = colors.textMuted, fontFamily = TakamuraMonoFont, fontSize = 10.sp, letterSpacing = 1.sp)
                     }
                 }
 
-                HairlineDivider()
-
-                // Primary Spaces & Studio Menu
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        text = "SPACES · 空間",
-                        color = colors.textMuted,
-                        fontFamily = TakamuraMonoFont,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.3.sp,
-                        modifier = Modifier.padding(start = 6.dp, bottom = 2.dp)
-                    )
-
-                    HibikiSpace.entries.forEachIndexed { idx, space ->
-                        val active = space == selectedSpace
-                        StaggeredReveal(index = idx, key = visible) {
-                            ShojiMenuRow(
-                                icon = space.icon,
-                                label = space.label,
-                                jpLabel = space.jpLabel,
-                                active = active,
-                                onClick = {
-                                    onSelectSpace(space)
-                                    onDismiss()
-                                }
-                            )
-                        }
-                    }
-
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        text = "STUDIO · 調整",
-                        color = colors.textMuted,
-                        fontFamily = TakamuraMonoFont,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.3.sp,
-                        modifier = Modifier.padding(start = 6.dp, bottom = 2.dp)
-                    )
-
-                    StaggeredReveal(index = 3, key = visible) {
-                        ShojiMenuRow(
-                            icon = Icons.Rounded.Equalizer,
-                            label = "Sound Studio EQ",
-                            jpLabel = if (eqEnabled) "ON" else "音響",
-                            active = eqEnabled,
-                            onClick = {
-                                onDismiss()
-                                onOpenSoundStudio()
-                            }
-                        )
-                    }
-
-                    StaggeredReveal(index = 4, key = visible) {
-                        ShojiMenuRow(
-                            icon = Icons.Rounded.Settings,
-                            label = "Settings",
-                            jpLabel = "設定",
-                            active = false,
-                            onClick = {
-                                onDismiss()
-                                onOpenSettings()
-                            }
-                        )
-                    }
-                }
-
-                // Live Library Telemetry Card
-                SumiCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    elevated = true
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .bouncingClickable(onClick = onDismiss),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        TelemetryStat("TRACKS", library.allTracks.size.toString(), colors.textPrimary)
-                        TelemetryStat("LOSSLESS", library.losslessTracks.size.toString(), colors.emerald)
-                        TelemetryStat("ALBUMS", library.albums.size.toString(), colors.accent)
+                    Icon(Icons.Rounded.Close, "Close menu", tint = colors.textSecondary, modifier = Modifier.size(20.dp))
+                }
+            }
+
+            // Listening Insights Telemetry Card
+            SumiCard(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                elevated = true
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    InsightMetric("TRACKS", library.allTracks.size.toString(), colors.textPrimary)
+                    InsightMetric("HOURS", "%.1fh".format(totalHours), colors.textPrimary)
+                    InsightMetric("LOSSLESS", library.losslessTracks.size.toString(), colors.emerald)
+                    InsightMetric("SPINS", totalSpins.toString(), colors.accent)
+                }
+            }
+
+            // Navigation Destinations
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                ShizukaTab.entries.forEachIndexed { idx, tab ->
+                    StaggeredReveal(index = idx, key = visible) {
+                        ShojiMenuRow(
+                            icon = tab.icon,
+                            label = tab.label,
+                            jpLabel = tab.jpLabel,
+                            active = tab == selectedTab,
+                            onClick = {
+                                onSelectTab(tab)
+                                onDismiss()
+                            }
+                        )
                     }
                 }
             }
 
-            // Bottom Quick Japanese Colorway Switcher + Rescan
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            HairlineDivider()
+
+            // Studio & Settings
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                ShojiMenuRow(
+                    icon = Icons.Rounded.Equalizer,
+                    label = "Sound Studio EQ",
+                    jpLabel = if (eqEnabled) "ON" else "音響",
+                    active = eqEnabled,
+                    onClick = {
+                        onDismiss()
+                        onOpenSoundStudio()
+                    }
+                )
+                ShojiMenuRow(
+                    icon = Icons.Rounded.Settings,
+                    label = "Settings",
+                    jpLabel = "設定",
+                    active = false,
+                    onClick = {
+                        onDismiss()
+                        onOpenSettings()
+                    }
+                )
+            }
+
+            HairlineDivider()
+
+            // Built-in Text Size Control (directly solves phone font size comfort!)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "TEXT SIZE · 文字",
+                    color = colors.textMuted,
+                    fontFamily = TakamuraMonoFont,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.sp
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    UiFontScale.entries.forEach { scale ->
+                        val selected = scale == currentFontScale
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 36.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (selected) colors.primaryButton else colors.surface)
+                                .border(0.7.dp, if (selected) colors.primaryButton else colors.hairline, RoundedCornerShape(10.dp))
+                                .bouncingClickable(scaleDown = 0.94f) { onSelectFontScale(scale) }
+                                .padding(horizontal = 4.dp, vertical = 7.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = scale.label,
+                                color = if (selected) colors.onPrimaryButton else colors.textSecondary,
+                                fontSize = 11.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 7 Japanese Colorway Orbs
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
                     text = "COLORWAY · ${currentTheme.jpLabel}",
                     color = colors.textMuted,
                     fontFamily = TakamuraMonoFont,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.1.sp
+                    letterSpacing = 1.sp
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -580,14 +702,14 @@ fun ShojiNavigationDrawer(
                         val selected = preset == currentTheme
                         Box(
                             modifier = Modifier
-                                .size(32.dp)
+                                .size(30.dp)
                                 .clip(CircleShape)
                                 .background(
                                     if (preset == ThemePreset.WASHI_LIGHT) Color(0xFFF7F6F2)
                                     else preset.primaryPreview
                                 )
                                 .border(
-                                    width = if (selected) 2.5.dp else 1.dp,
+                                    width = if (selected) 2.4.dp else 1.dp,
                                     color = if (selected) colors.textPrimary else colors.hairline,
                                     shape = CircleShape
                                 )
@@ -598,37 +720,30 @@ fun ShojiNavigationDrawer(
                             contentAlignment = Alignment.Center
                         ) {
                             if (preset == ThemePreset.WASHI_LIGHT) {
-                                Box(
-                                    Modifier
-                                        .size(10.dp)
-                                        .clip(CircleShape)
-                                        .background(preset.primaryPreview)
-                                )
+                                Box(Modifier.size(9.dp).clip(CircleShape).background(preset.primaryPreview))
                             }
                         }
                     }
                 }
+            }
 
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(44.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(colors.subtleSurface)
-                        .border(0.7.dp, colors.hairline, RoundedCornerShape(12.dp))
-                        .bouncingClickable {
-                            onRescan()
-                            onDismiss()
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(Icons.Rounded.Refresh, null, tint = colors.textPrimary, modifier = Modifier.size(16.dp))
-                        Text("Rescan Local Library", color = colors.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            // Rescan Library Action
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 44.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(colors.subtleSurface)
+                    .bouncingClickable {
+                        onRescan()
+                        onDismiss()
                     }
+                    .padding(vertical = 10.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.Rounded.Refresh, null, tint = colors.textPrimary, modifier = Modifier.size(16.dp))
+                    Text("Rescan Local Library", color = colors.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                 }
             }
         }
@@ -647,78 +762,113 @@ private fun ShojiMenuRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(50.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(if (active) colors.accent.copy(alpha = 0.14f) else Color.Transparent)
-            .border(
-                width = if (active) 0.8.dp else 0.dp,
-                color = if (active) colors.accent.copy(alpha = 0.45f) else Color.Transparent,
-                shape = RoundedCornerShape(14.dp)
-            )
+            .heightIn(min = 46.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (active) colors.accent.copy(alpha = 0.12f) else Color.Transparent)
             .bouncingClickable(scaleDown = 0.97f, onClick = onClick)
-            .padding(horizontal = 12.dp),
+            .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        if (active) {
-            Box(
-                modifier = Modifier
-                    .width(3.dp)
-                    .height(18.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(colors.accent)
-            )
-            Spacer(Modifier.width(10.dp))
-        }
         Icon(
             imageVector = icon,
             contentDescription = null,
             tint = if (active) colors.accent else colors.textSecondary,
-            modifier = Modifier.size(20.dp)
+            modifier = Modifier.size(19.dp)
         )
         Spacer(Modifier.width(12.dp))
         Text(
             text = label,
             color = if (active) colors.textPrimary else colors.textSecondary,
-            fontSize = 15.sp,
+            fontSize = 14.5.sp,
             fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
         )
         Text(
             text = jpLabel,
             color = if (active) colors.accent else colors.textMuted,
             fontFamily = TakamuraMonoFont,
-            fontSize = 10.5.sp,
+            fontSize = 10.sp,
             fontWeight = FontWeight.Bold
         )
     }
 }
 
 @Composable
-private fun TelemetryStat(label: String, value: String, valueColor: Color) {
+private fun InsightMetric(label: String, value: String, valueColor: Color) {
     val colors = LocalTakamuraColors.current
     Column(horizontalAlignment = Alignment.Start, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        RollingDigitText(
-            text = value,
-            color = valueColor,
-            fontSize = 16.sp,
-            fontWeight = FontWeight.Bold
-        )
-        Text(
-            text = label,
-            color = colors.textMuted,
-            fontFamily = TakamuraMonoFont,
-            fontSize = 9.sp,
-            letterSpacing = 0.9.sp
-        )
+        RollingDigitText(text = value, color = valueColor, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+        Text(label, color = colors.textMuted, fontFamily = TakamuraMonoFont, fontSize = 8.5.sp, letterSpacing = 0.7.sp, maxLines = 1)
     }
 }
 
 /**
- * Floating Liquid-Glass Now Playing Island ("Hibiki Floating Island"):
- * - Concentric geometry: outer 26dp capsule, 8dp padding, inner 18dp artwork/ring
- * - Prismal AGSL specular edge rim + touch-origin light ripple
+ * Multi-Select Batch Action Floating Bar (appears smoothly on long-press of any track)
+ */
+@Composable
+fun MultiSelectActionBar(
+    selectedCount: Int,
+    onPlayNext: () -> Unit,
+    onAddToQueue: () -> Unit,
+    onAddToPlaylist: () -> Unit,
+    onFavoriteAll: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalTakamuraColors.current
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(horizontal = 14.dp, vertical = 10.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 62.dp)
+                .shadow(14.dp, RoundedCornerShape(22.dp))
+                .clip(RoundedCornerShape(22.dp))
+                .background(colors.surfaceElevated)
+                .border(0.8.dp, colors.hairline, RoundedCornerShape(22.dp))
+                .padding(horizontal = 8.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            BatchBarAction(Icons.Rounded.QueuePlayNext, "Next", colors.accent, onPlayNext)
+            BatchBarAction(Icons.AutoMirrored.Rounded.QueueMusic, "Queue", colors.textPrimary, onAddToQueue)
+            BatchBarAction(Icons.AutoMirrored.Rounded.PlaylistAdd, "Playlist", colors.textPrimary, onAddToPlaylist)
+            BatchBarAction(Icons.Rounded.Favorite, "Love", colors.shuRed, onFavoriteAll)
+        }
+    }
+}
+
+@Composable
+private fun BatchBarAction(
+    icon: ImageVector,
+    label: String,
+    tint: Color,
+    onClick: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .clip(RoundedCornerShape(14.dp))
+            .bouncingClickable(scaleDown = 0.92f, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
+        Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(20.dp))
+        Text(label, color = tint, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+    }
+}
+
+/**
+ * Focal Hero Surface #1 — Floating Liquid-Glass Now Playing Island ("Hibiki Floating Island"):
+ * - Fluid height (heightIn) so text never clips at large phone font sizes
+ * - Prismal AGSL Fresnel glass rim + fingertip touch-origin light ripple
  * - Spinning circular mini artwork, horizontal flick-to-skip, vertical drag-up to expand
- * - Circular live progress ring wrapping the Play/Pause button!
+ * - Live circular arc progress ring around Play/Pause!
  */
 @Composable
 fun HibikiFloatingIsland(
@@ -761,9 +911,9 @@ fun HibikiFloatingIsland(
     }
 
     val capsuleBg = if (colors.isLight) {
-        colors.surface.copy(alpha = 0.96f)
+        colors.surface.copy(alpha = 0.97f)
     } else {
-        colors.surfaceElevated.copy(alpha = 0.94f)
+        colors.surfaceElevated.copy(alpha = 0.95f)
     }
 
     Box(
@@ -775,16 +925,17 @@ fun HibikiFloatingIsland(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
+                .heightIn(min = 64.dp)
                 .shadow(
-                    elevation = if (colors.isLight) 12.dp else 18.dp,
+                    elevation = if (colors.isLight) 10.dp else 16.dp,
                     shape = RoundedCornerShape(outerRadius),
-                    ambientColor = colors.accent.copy(alpha = 0.25f),
+                    ambientColor = colors.accent.copy(alpha = 0.22f),
                     spotColor = Color.Black.copy(alpha = 0.45f)
                 )
                 .clip(RoundedCornerShape(outerRadius))
                 .background(capsuleBg)
-                .prismalSpecularRim(cornerRadius = outerRadius, angleDeg = -58f, borderWidth = 1.3.dp)
-                .prismalTouchRipple(colors.accent.copy(alpha = 0.55f))
+                .prismalSpecularRim(cornerRadius = outerRadius, angleDeg = -58f, borderWidth = 1.25.dp)
+                .prismalTouchRipple(colors.accent.copy(alpha = 0.50f))
                 .pointerInput(track.id) {
                     detectVerticalDragGestures(
                         onVerticalDrag = { change, dragAmount ->
@@ -843,10 +994,9 @@ fun HibikiFloatingIsland(
                     .graphicsLayer { translationX = swipeX.value * 0.45f },
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Spinning Concentric Mini Artwork Disc
                 Box(
                     modifier = Modifier
-                        .size(48.dp)
+                        .size(46.dp)
                         .graphicsLayer { rotationZ = miniDiscDeg },
                     contentAlignment = Alignment.Center
                 ) {
@@ -860,7 +1010,6 @@ fun HibikiFloatingIsland(
                         shape = CircleShape,
                         modifier = Modifier.fillMaxSize()
                     )
-                    // Subtle center vinyl pin
                     Box(
                         modifier = Modifier
                             .size(9.dp)
@@ -887,15 +1036,15 @@ fun HibikiFloatingIsland(
                         Text(
                             text = track.title,
                             color = colors.textPrimary,
-                            fontSize = 14.5.sp,
-                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                             modifier = Modifier.basicMarquee()
                         )
                     }
-                    Spacer(Modifier.height(2.dp))
+                    Spacer(Modifier.height(1.5.dp))
                     Text(
-                        text = "${track.artist} · ${track.codecLabel}",
+                        text = track.artist,
                         color = colors.textSecondary,
                         fontSize = 12.sp,
                         maxLines = 1,
@@ -905,7 +1054,6 @@ fun HibikiFloatingIsland(
 
                 Spacer(Modifier.width(6.dp))
 
-                // Play/Pause wrapped in Live Circular Arc Progress Ring
                 Box(
                     modifier = Modifier
                         .size(46.dp)
@@ -914,7 +1062,7 @@ fun HibikiFloatingIsland(
                     contentAlignment = Alignment.Center
                 ) {
                     Canvas(modifier = Modifier.fillMaxSize()) {
-                        val stroke = 2.4.dp.toPx()
+                        val stroke = 2.3.dp.toPx()
                         val inset = stroke / 2f + 1.dp.toPx()
                         val arcSize = Size(size.width - inset * 2f, size.height - inset * 2f)
                         val tl = Offset(inset, inset)
@@ -963,7 +1111,7 @@ fun HibikiFloatingIsland(
 
                 Box(
                     modifier = Modifier
-                        .size(42.dp)
+                        .size(40.dp)
                         .clip(RoundedCornerShape(innerRadius))
                         .bouncingClickable(scaleDown = 0.90f, onClick = onSkipNext),
                     contentAlignment = Alignment.Center
@@ -972,7 +1120,7 @@ fun HibikiFloatingIsland(
                         imageVector = Icons.Rounded.SkipNext,
                         contentDescription = "Next track",
                         tint = colors.textPrimary,
-                        modifier = Modifier.size(23.dp)
+                        modifier = Modifier.size(22.dp)
                     )
                 }
             }

@@ -235,11 +235,21 @@ private fun resolveJapaneseAccent(
 fun TakamuraTheme(
     palette: ArtworkPalette,
     themePreset: ThemePreset = ThemePreset.SUMI_SHU,
+    uiFontScale: com.takamura.domain.model.UiFontScale = com.takamura.domain.model.UiFontScale.AUTO,
     amoledBlack: Boolean = true,
     artworkEngine: ArtworkEngine? = null,
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
+    val baseDensity = androidx.compose.ui.platform.LocalDensity.current
+    val effectiveFontScale = uiFontScale.scaleOverride ?: baseDensity.fontScale.coerceIn(0.85f, 1.14f)
+    val boundedDensity = remember(baseDensity.density, effectiveFontScale) {
+        androidx.compose.ui.unit.Density(
+            density = baseDensity.density,
+            fontScale = effectiveFontScale
+        )
+    }
+
     val reducedMotion = remember(context) {
         runCatching {
             Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
@@ -267,7 +277,7 @@ fun TakamuraTheme(
             navBar = Color(0xFAF7F6F2),
             sheetBackground = Color(0xFFFFFFFF),
             subtleSurface = Color(0x10111114),
-            hairline = Color(0x1A111114),
+            hairline = Color(0x18111114),
             trackRail = Color(0x22111114),
             primaryButton = Color(0xFF111114),
             onPrimaryButton = Color(0xFFFAFAFA),
@@ -285,10 +295,10 @@ fun TakamuraTheme(
     } else {
         val bg = if (amoledBlack) Color(0xFF000000) else Color(0xFF08080A)
         val bgDeep = if (amoledBlack) Color(0xFF000000) else Color(0xFF050507)
-        val surface = if (amoledBlack) Color(0xFF101014) else Color(0xFF131318)
-        val surfaceElevated = if (amoledBlack) Color(0xFF17171D) else Color(0xFF1B1B22)
+        val surface = if (amoledBlack) Color(0xFF0E0E12) else Color(0xFF131318)
+        val surfaceElevated = if (amoledBlack) Color(0xFF16161C) else Color(0xFF1B1B22)
         val navBar = if (amoledBlack) Color(0xFA050507) else Color(0xF50B0B0E)
-        val sheetBg = if (amoledBlack) Color(0xFF0F0F13) else Color(0xFF131318)
+        val sheetBg = if (amoledBlack) Color(0xFF0E0E12) else Color(0xFF131318)
 
         TakamuraColors(
             isLight = false,
@@ -298,14 +308,14 @@ fun TakamuraTheme(
             surfaceElevated = surfaceElevated,
             navBar = navBar,
             sheetBackground = sheetBg,
-            subtleSurface = Color(0x14FFFFFF),
-            hairline = Color(0x1EFFFFFF),
+            subtleSurface = Color(0x12FFFFFF),
+            hairline = Color(0x18FFFFFF),
             trackRail = Color(0x26FFFFFF),
             primaryButton = Color(0xFFF9F9FB),
             onPrimaryButton = Color(0xFF09090B),
             textPrimary = Color(0xFFF9F9FB),
-            textSecondary = Color(0xFFB6B6C0),
-            textMuted = Color(0xFF8E8E98),
+            textSecondary = Color(0xFFB2B2BC),
+            textMuted = Color(0xFF868692),
             accent = accent,
             accentSecondary = secondary,
             glow = glow,
@@ -345,6 +355,7 @@ fun TakamuraTheme(
     }
 
     CompositionLocalProvider(
+        androidx.compose.ui.platform.LocalDensity provides boundedDensity,
         LocalTakamuraColors provides colors,
         LocalArtworkEngine provides artworkEngine,
         LocalReducedMotion provides reducedMotion

@@ -1,49 +1,24 @@
-# Takamura (高村) · v5.0.0 "HIBIKI · 響"
+# Takamura (高村) · v6.0.0 "SHIZUKA · 静"
 
-Native offline Hi-Fi local music player for Android 13–17 (built specifically for 120Hz OLED displays such as Redmi Note 14S running Android 17 / API 37.2), completely redesigned from the ground up with Japanese architectural minimalism (*Ma* / *Sumi* / *Washi* / *Shoji*) and GPU-accelerated AGSL & Compose animations.
-
----
-
-## Architecture & Spatial Redesign (v5.0 "HIBIKI")
-
-Takamura v5.0 replaces the traditional 4-tab bottom bar with a floating liquid-glass spatial layout:
-
-- **Top Floating Chrome (`HibikiTopBar`)**:
-  - **Animated Shoji Menu Button**: Morphs smoothly between 3 architectural bars and a cross (`≡ ↔ ×`).
-  - **Liquid-Glass 3-Space Pill Switcher**: Sliding active lens with Prismal AGSL specular rim transitioning between **Stage (`舞台`)**, **Crate (`盤面`)**, and **Index (`目録`)**.
-  - **Morph-to-Search**: Expands the top bar inline into an instant live filter bar.
-- **Japanese Shoji Slide-Out Drawer (`ShojiNavigationDrawer`)**:
-  - Staggered spring navigation rows, direct Sound Studio EQ access, live Library Telemetry (`RollingDigitText` counters), instant 7-way Japanese Colorway orb switcher, and one-tap library rescan.
-- **Floating Now Playing Island (`HibikiFloatingIsland`)**:
-  - Detached bottom liquid-glass capsule with concentric corner radii (`26dp` outer / `18dp` inner), Prismal AGSL specular glass rim & fingertip touch-origin ripple, spinning mini vinyl disc, circular progress arc around Play/Pause, horizontal flick-to-skip, and continuous vertical drag-up expansion.
+Ultra-clean, calm, Japanese-minimalist offline Hi-Fi music player for Android 13–17 (built for 120Hz OLED displays such as Redmi Note 14S running Android 17 / API 37.2), distilled using design principles from **`pbakaus/impeccable`**, **`nextlevelbuilder/ui-ux-pro-max-skill`**, **`jakubkrehel/skills`**, **`MrDemonc/Lune`**, and **`styropyr0/PrismalAGSL`**.
 
 ---
 
-## Spaces & Features
+## What's New in v6.0.0 ("SHIZUKA · 静")
 
-1. **Stage (`舞台`) — Main Page (`HomeScreen.kt`)**:
-   - **3D Perspective Spotlight Carousel**: Interactive `HorizontalPager` cover deck with real `rotationY`, `cameraDistance`, depth scale, and AGSL touch light-ripples.
-   - **Japanese *Tatami* Asymmetric Bento Grid**: Tall *"Tonight's Flow · 今夜の響"* tile with live embedded 32-bar animated soundwave + stacked *"Lossless Vault · 無損失"* and *"Loved Cuts · 喜愛"* tiles with rolling counters.
-   - **Smart Mix Capsules**, **Recently Spun Tape Strip**, and **Dual-Swipe Track Feed**.
-2. **Crate (`盤面`) — Visual Collections (`AlbumsScreen.kt`)**:
-   - Unified sliding sub-pill for **Albums**, **Artists**, and **Playlists**.
-   - **Shared-Element Album Fly-Out** into a **Parallax Collapsing Hero Album Detail**.
-   - **3-Column Artist Portrait Wall** and **2×2 Mosaic Playlists** with Rename, Delete, and `.m3u8` export.
-3. **Index (`目録`) — High-Speed Catalogue (`SongsScreen.kt`)**:
-   - Unified **Tracks / Folders** sliding toggle, Filter chips (`All` / `Loved` / `Lossless`), 6 sort orders, and Folder Blacklist hiding.
-   - **Fisheye Magnifying Alphabet Rail (`FisheyeAlphaRail`)**: macOS-Dock-inspired sine-wave magnifying A–Z scrubber with haptic feedback.
-   - **Dual Elastic Track Swipes**: Swipe Right = Queue Next (`次曲`), Swipe Left = Toggle Love (`喜愛`).
-4. **Hibiki Studio Now Playing (`NowPlayingSheet.kt`)**:
-   - **3 Live Visual Modes**:
-     - **Sleeve (`盤面`)**: 3D perspective album cover deck with swipeable queue.
-     - **Turntable (`円盤`)**: Finger-scratchable 33⅓ RPM vinyl platter with 48-tick radial spectrum halo (drag edge to scrub forward/back).
-     - **Waves (`音波`)**: Live 32-bar symmetrical kinetic soundwave equalizer.
-   - **Acoustic Pulse Play/Pause** with concentric sound rings & optical Play alignment, **Rolling Digit Timestamps**, **Harmonic Wave Scrubber** with **A–B Loop** & `±10s` skip, **Synced `.lrc` Lyrics** with `±0.25s` offset, **Reorderable Queue**, **Persistent 10-Preset Sound Studio EQ + Reverb**, **Audio Signal Inspector**, and **Landscape Hi-Fi DAC Split Mode**.
-5. **Core Audio & Performance Optimizations**:
-   - Restores & persists Shuffle and Repeat modes across app restarts.
-   - Eliminated rapid Play/Pause fade volume race condition with optimistic Frame-0 updates.
-   - `96px` fast palette extraction + automatic LRU disk-cache pruning (`>250` cached thumbnails).
-   - 7 Japanese themes (6 Dark Sumi OLED presets + Washi Paper Light) with automatic status/navigation bar contrast and full Reduced Motion accessibility support.
+- **Instant Latest-First Main Page (`HomeScreen.kt`)**:
+  - Removed heavy top carousels, bento walls, and greeting banners — opens immediately to a clean, breathable **Latest Songs List** (newest added first) with 1-line filter pills (`Latest` / `Recent` / `Loved` / `Lossless`), instant `Shuffle`, smooth `animateItem()` filtering, dual elastic swipes, and long-press multi-select.
+- **Phone Font-Size Adaptive Engine (`UiFontScale` + Bounded `LocalDensity`)**:
+  - Solves large system font clipping/cramping completely: `Auto` safely bounds text scaling (`0.85×–1.14×`), and built-in **Text Size** controls (`Auto`, `Compact`, `Standard`, `Large`) live right inside both the Shoji Drawer and Settings.
+  - All chrome, tabs, buttons, and chips use fluid `heightIn()` sizing and non-wrapping typography.
+- **Unboxed Editorial Header & Zero-Clip Tab Rail (`ShizukaHeader`)**:
+  - Calm unboxed Top Bar (`AnimatedHamburgerIcon` + `Takamura` + Sound Studio EQ + Morph-to-Search) paired with a horizontally scrollable 6-tab editorial rail (`Latest`, `Tracks`, `Albums`, `Artists`, `Playlists`, `Folders`) with an animated vermilion ink underline.
+- **Long-Press Multi-Select Batch Mode (`MultiSelectActionBar` + `BatchPlaylistPickerSheet`)**:
+  - Long-press any track in Latest, Tracks, or Folders to batch-add to **Play Next**, **Queue**, **Playlists**, or **Loved** via a floating animated bottom action bar.
+- **Listening Insights & Shoji Drawer (`ShojiNavigationDrawer`)**:
+  - Live rolling telemetry (Tracks, Total Hours, Lossless count, Total Spins), Text Size selector, 7 Japanese Colorway orbs (6 OLED Dark Sumi + Light Washi Paper), Sound Studio EQ, and Settings.
+- **14 Purposeful 120Hz Animations**:
+  - Hamburger-to-Cross morph, Morph-to-Search bar, sliding vermilion ink tab bar, directional space transitions, `LazyColumn.animateItem()`, staggered spring reveals, dual elastic track swipes, multi-select action bar, heart particle burst, shared-element Album Fly-Out into Parallax Hero Detail, Fisheye Wave Magnifying A–Z Rail, Prismal AGSL Floating Now Playing Island (with spinning vinyl + circular progress ring), 3-mode Studio Now Playing (3D Sleeve / Scratchable Turntable / 32-Bar Mirrored Waves), and Acoustic Pulse Play/Pause + Rolling Digit Timestamps + Harmonic Wave Scrubber.
 
 ---
 

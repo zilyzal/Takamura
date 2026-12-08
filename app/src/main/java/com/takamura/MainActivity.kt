@@ -35,10 +35,10 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -75,16 +75,18 @@ import com.takamura.domain.model.UserPrefs
 import com.takamura.ui.LibraryUiState
 import com.takamura.ui.TakamuraViewModel
 import com.takamura.ui.components.AudioInspectorSheet
+import com.takamura.ui.components.BatchPlaylistPickerSheet
 import com.takamura.ui.components.HibikiFloatingIsland
-import com.takamura.ui.components.HibikiSpace
-import com.takamura.ui.components.HibikiTopBar
+import com.takamura.ui.components.MultiSelectActionBar
+import com.takamura.ui.components.ShizukaHeader
+import com.takamura.ui.components.ShizukaTab
 import com.takamura.ui.components.ShojiNavigationDrawer
 import com.takamura.ui.components.SumiCanvasBackdrop
 import com.takamura.ui.components.SumiCard
 import com.takamura.ui.components.TrackOptionsBottomSheet
 import com.takamura.ui.components.bouncingClickable
-import com.takamura.ui.motion.prismalSpecularRim
 import com.takamura.ui.screens.albums.AlbumsScreen
+import com.takamura.ui.screens.albums.CrateMode
 import com.takamura.ui.screens.home.HomeScreen
 import com.takamura.ui.screens.player.NowPlayingSheet
 import com.takamura.ui.screens.player.SoundStudioBottomSheet
@@ -137,10 +139,11 @@ class MainActivity : ComponentActivity() {
             TakamuraTheme(
                 palette = palette,
                 themePreset = prefs.themePreset,
+                uiFontScale = prefs.uiFontScale,
                 amoledBlack = prefs.amoledBlack,
                 artworkEngine = viewModel.artworkEngine
             ) {
-                TakamuraHibikiRoot(
+                TakamuraShizukaRoot(
                     library = library,
                     playback = playback,
                     equalizer = equalizer,
@@ -184,7 +187,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun TakamuraHibikiRoot(
+private fun TakamuraShizukaRoot(
     library: LibraryUiState,
     playback: PlaybackMetaState,
     equalizer: EqualizerState,
@@ -196,9 +199,9 @@ private fun TakamuraHibikiRoot(
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
 
-    var selectedSpaceName by rememberSaveable { mutableStateOf(HibikiSpace.STAGE.name) }
-    val selectedSpace = remember(selectedSpaceName) {
-        HibikiSpace.entries.firstOrNull { it.name == selectedSpaceName } ?: HibikiSpace.STAGE
+    var selectedTabName by rememberSaveable { mutableStateOf(ShizukaTab.LATEST.name) }
+    val selectedTab = remember(selectedTabName) {
+        ShizukaTab.entries.firstOrNull { it.name == selectedTabName } ?: ShizukaTab.LATEST
     }
 
     var isDrawerOpen by remember { mutableStateOf(false) }
@@ -207,6 +210,11 @@ private fun TakamuraHibikiRoot(
     var showSoundStudio by remember { mutableStateOf(false) }
     var optionsContext by remember { mutableStateOf<Pair<Track, Long?>?>(null) }
     var inspectorTrack by remember { mutableStateOf<Track?>(null) }
+
+    // Multi-Select Batch State
+    var selectedTrackIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var visibleSelectableTracks by remember { mutableStateOf<List<Track>>(emptyList()) }
+    var showBatchPlaylistSheet by remember { mutableStateOf(false) }
 
     val playerExpansion = remember { Animatable(0f) }
     var predictiveBackShrink by remember { mutableFloatStateOf(0f) }
@@ -217,11 +225,21 @@ private fun TakamuraHibikiRoot(
         }
     }
 
+    // Clear selection automatically when switching top tabs
+    LaunchedEffect(selectedTab) {
+        if (selectedTrackIds.isNotEmpty()) selectedTrackIds = emptySet()
+    }
+
+    // Layered BackHandler Priority: Drawer -> Multi-Select -> Search
     BackHandler(enabled = isDrawerOpen) {
         isDrawerOpen = false
     }
 
-    BackHandler(enabled = isSearchActive && !isDrawerOpen && !showSettings && playerExpansion.value < 0.2f) {
+    BackHandler(enabled = selectedTrackIds.isNotEmpty() && !isDrawerOpen && !showSettings && playerExpansion.value < 0.2f) {
+        selectedTrackIds = emptySet()
+    }
+
+    BackHandler(enabled = isSearchActive && selectedTrackIds.isEmpty() && !isDrawerOpen && !showSettings && playerExpansion.value < 0.2f) {
         isSearchActive = false
         viewModel.setSearchQuery("")
     }
@@ -232,16 +250,18 @@ private fun TakamuraHibikiRoot(
         viewModel.manualRescan()
     }
 
-    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val contentTopPadding = statusTop + 72.dp
-    val hasMiniIsland = playback.currentTrack != null
-    val contentBottomPadding = navBottom + if (hasMiniIsland) 108.dp else 28.dp
+    val hasBottomOverlay = playback.currentTrack != null || selectedTrackIds.isNotEmpty()
+    val contentBottomPadding = navBottom + if (hasBottomOverlay) 104.dp else 24.dp
 
     val sheetSpring = spring<Float>(
         dampingRatio = Spring.DampingRatioNoBouncy,
         stiffness = Spring.StiffnessMediumLow
     )
+
+    val toggleSelectTrack: (Long) -> Unit = { id ->
+        selectedTrackIds = if (id in selectedTrackIds) selectedTrackIds - id else selectedTrackIds + id
+    }
 
     BoxWithConstraints(
         modifier = Modifier
@@ -251,7 +271,7 @@ private fun TakamuraHibikiRoot(
         val screenHeightPx = with(density) { maxHeight.toPx().coerceAtLeast(1f) }
         val exp = (playerExpansion.value * (1f - predictiveBackShrink * 0.22f)).coerceIn(0f, 1f)
 
-        // LAYER 1: Hibiki Main Spatial Workspace
+        // LAYER 1: Shizuka Calm Workspace
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -260,15 +280,15 @@ private fun TakamuraHibikiRoot(
                     scaleX = deckScale
                     scaleY = deckScale
                     alpha = 1f - 0.30f * exp
-                    val cornerPx = 24.dp.toPx() * exp
+                    val cornerPx = 22.dp.toPx() * exp
                     shape = RoundedCornerShape(topStart = cornerPx.toDp(), topEnd = cornerPx.toDp())
                     clip = exp > 0.01f
                 }
         ) {
             SumiCanvasBackdrop(
                 glowColor = colors.glow,
-                enabled = prefs.fluidShaderEnabled && playback.currentTrack != null,
-                intensity = 0.16f
+                enabled = false,
+                intensity = 0f
             )
 
             if (!library.hasAudioPermission) {
@@ -287,9 +307,9 @@ private fun TakamuraHibikiRoot(
                     targetState = showSettings,
                     transitionSpec = {
                         if (targetState) {
-                            (fadeIn(tween(220)) + slideInVertically { it / 16 }) togetherWith fadeOut(tween(150))
+                            (fadeIn(tween(200)) + slideInVertically { it / 18 }) togetherWith fadeOut(tween(140))
                         } else {
-                            fadeIn(tween(180)) togetherWith (fadeOut(tween(180)) + slideOutVertically { it / 16 })
+                            fadeIn(tween(180)) togetherWith (fadeOut(tween(160)) + slideOutVertically { it / 18 })
                         }
                     },
                     label = "rootSettingsSwitch"
@@ -303,98 +323,185 @@ private fun TakamuraHibikiRoot(
                         )
                     } else {
                         Box(modifier = Modifier.fillMaxSize()) {
-                            // Directional AnimatedContent between the 3 Hibiki Spaces
-                            // (Eliminates HorizontalPager gesture conflict with 3D carousel & dual-swipe rows!)
-                            AnimatedContent(
-                                targetState = selectedSpace,
-                                transitionSpec = {
-                                    val dir = if (targetState.ordinal >= initialState.ordinal) 1 else -1
-                                    (slideInHorizontally(
-                                        animationSpec = spring(
-                                            dampingRatio = Spring.DampingRatioNoBouncy,
-                                            stiffness = Spring.StiffnessMediumLow
+                            // Structural Column: Header ALWAYS occupies exact natural height at ANY font scale!
+                            Column(modifier = Modifier.fillMaxSize()) {
+                                ShizukaHeader(
+                                    selectedTab = selectedTab,
+                                    isDrawerOpen = isDrawerOpen,
+                                    isSearchActive = isSearchActive,
+                                    searchQuery = library.searchQuery,
+                                    eqEnabled = equalizer.enabled,
+                                    selectedCount = selectedTrackIds.size,
+                                    onToggleDrawer = { isDrawerOpen = !isDrawerOpen },
+                                    onSelectTab = { tab -> selectedTabName = tab.name },
+                                    onOpenSoundStudio = { showSoundStudio = true },
+                                    onToggleSearch = { active ->
+                                        isSearchActive = active
+                                        if (active) {
+                                            selectedTabName = ShizukaTab.TRACKS.name
+                                        } else {
+                                            viewModel.setSearchQuery("")
+                                        }
+                                    },
+                                    onSearchQueryChange = { q ->
+                                        viewModel.setSearchQuery(q)
+                                        if (selectedTab != ShizukaTab.TRACKS) {
+                                            selectedTabName = ShizukaTab.TRACKS.name
+                                        }
+                                    },
+                                    onClearSelection = { selectedTrackIds = emptySet() },
+                                    onSelectAllVisible = {
+                                        val allIds = visibleSelectableTracks.map { it.id }.toSet()
+                                        selectedTrackIds = if (selectedTrackIds.size == allIds.size) emptySet() else allIds
+                                    }
+                                )
+
+                                // Directional Content Switcher across all 6 flat tabs
+                                AnimatedContent(
+                                    targetState = selectedTab,
+                                    transitionSpec = {
+                                        val dir = if (targetState.ordinal >= initialState.ordinal) 1 else -1
+                                        (slideInHorizontally(
+                                            animationSpec = spring(
+                                                dampingRatio = Spring.DampingRatioNoBouncy,
+                                                stiffness = Spring.StiffnessMediumLow
+                                            )
+                                        ) { fullW -> (fullW * 0.14f * dir).toInt() } + fadeIn(tween(200))) togetherWith
+                                            (slideOutHorizontally(tween(150)) { fullW -> (-fullW * 0.10f * dir).toInt() } + fadeOut(tween(130)))
+                                    },
+                                    label = "shizukaTabSwitch",
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .weight(1f)
+                                ) { tab ->
+                                    when (tab) {
+                                        ShizukaTab.LATEST -> HomeScreen(
+                                            library = library,
+                                            playback = playback,
+                                            selectedTrackIds = selectedTrackIds,
+                                            bottomPadding = contentBottomPadding,
+                                            onPlayTrackList = { list, idx, shuf -> viewModel.playTracks(list, idx, shuf) },
+                                            onTrackMore = { optionsContext = it to null },
+                                            onPlayNext = { viewModel.playNext(it) },
+                                            onToggleFavorite = { viewModel.toggleFavorite(it) },
+                                            onToggleSelectTrack = toggleSelectTrack,
+                                            onVisibleTracksChanged = { visibleSelectableTracks = it }
                                         )
-                                    ) { fullW -> (fullW * 0.18f * dir).toInt() } + fadeIn(tween(220))) togetherWith
-                                        (slideOutHorizontally(tween(170)) { fullW -> (-fullW * 0.12f * dir).toInt() } + fadeOut(tween(150)))
-                                },
-                                label = "hibikiSpaceSwitch",
-                                modifier = Modifier.fillMaxSize()
-                            ) { space ->
-                                when (space) {
-                                    HibikiSpace.STAGE -> HomeScreen(
-                                        library = library,
-                                        playback = playback,
-                                        topPadding = contentTopPadding,
-                                        bottomPadding = contentBottomPadding,
-                                        onShuffleAll = { viewModel.shuffleAll() },
-                                        onPlayTrackList = { list, idx, shuf -> viewModel.playTracks(list, idx, shuf) },
-                                        onTrackMore = { optionsContext = it to null },
-                                        onPlayNext = { viewModel.playNext(it) },
-                                        onToggleFavorite = { viewModel.toggleFavorite(it) },
-                                        onOpenSoundStudio = { showSoundStudio = true },
-                                        onOpenCrate = { selectedSpaceName = HibikiSpace.CRATE.name }
-                                    )
 
-                                    HibikiSpace.CRATE -> AlbumsScreen(
-                                        library = library,
-                                        playback = playback,
-                                        topPadding = contentTopPadding,
-                                        bottomPadding = contentBottomPadding,
-                                        onPlayTracks = { list, idx, shuf -> viewModel.playTracks(list, idx, shuf) },
-                                        onTrackMore = { track, plId -> optionsContext = track to plId },
-                                        onPlayNext = { viewModel.playNext(it) },
-                                        onToggleFavorite = { viewModel.toggleFavorite(it) },
-                                        onCreatePlaylist = { viewModel.createPlaylist(it) },
-                                        onRenamePlaylist = { id, name -> viewModel.renamePlaylist(id, name) },
-                                        onDeletePlaylist = { viewModel.deletePlaylist(it) },
-                                        onExportPlaylistM3u = { name, list -> viewModel.exportPlaylistM3u(name, list) }
-                                    )
+                                        ShizukaTab.TRACKS -> SongsScreen(
+                                            showFolders = false,
+                                            library = library,
+                                            playback = playback,
+                                            selectedTrackIds = selectedTrackIds,
+                                            bottomPadding = contentBottomPadding,
+                                            onSortChange = { viewModel.setSortOrder(it) },
+                                            onPlayTrack = { list, idx, shuf -> viewModel.playTracks(list, idx, shuf) },
+                                            onTrackMore = { optionsContext = it to null },
+                                            onPlayNext = { viewModel.playNext(it) },
+                                            onToggleFavorite = { viewModel.toggleFavorite(it) },
+                                            onToggleSelectTrack = toggleSelectTrack,
+                                            onVisibleTracksChanged = { visibleSelectableTracks = it },
+                                            onHideFolder = { viewModel.toggleExcludedFolder(it) }
+                                        )
 
-                                    HibikiSpace.INDEX -> SongsScreen(
-                                        library = library,
-                                        playback = playback,
-                                        topPadding = contentTopPadding,
-                                        bottomPadding = contentBottomPadding,
-                                        onSortChange = { viewModel.setSortOrder(it) },
-                                        onPlayTrack = { list, idx, shuf -> viewModel.playTracks(list, idx, shuf) },
-                                        onTrackMore = { optionsContext = it to null },
-                                        onPlayNext = { viewModel.playNext(it) },
-                                        onToggleFavorite = { viewModel.toggleFavorite(it) },
-                                        onHideFolder = { viewModel.toggleExcludedFolder(it) }
-                                    )
+                                        ShizukaTab.ALBUMS -> AlbumsScreen(
+                                            mode = CrateMode.ALBUMS,
+                                            library = library,
+                                            playback = playback,
+                                            bottomPadding = contentBottomPadding,
+                                            onPlayTracks = { list, idx, shuf -> viewModel.playTracks(list, idx, shuf) },
+                                            onTrackMore = { track, plId -> optionsContext = track to plId },
+                                            onPlayNext = { viewModel.playNext(it) },
+                                            onToggleFavorite = { viewModel.toggleFavorite(it) },
+                                            onCreatePlaylist = { viewModel.createPlaylist(it) },
+                                            onRenamePlaylist = { id, name -> viewModel.renamePlaylist(id, name) },
+                                            onDeletePlaylist = { viewModel.deletePlaylist(it) },
+                                            onExportPlaylistM3u = { name, list -> viewModel.exportPlaylistM3u(name, list) }
+                                        )
+
+                                        ShizukaTab.ARTISTS -> AlbumsScreen(
+                                            mode = CrateMode.ARTISTS,
+                                            library = library,
+                                            playback = playback,
+                                            bottomPadding = contentBottomPadding,
+                                            onPlayTracks = { list, idx, shuf -> viewModel.playTracks(list, idx, shuf) },
+                                            onTrackMore = { track, plId -> optionsContext = track to plId },
+                                            onPlayNext = { viewModel.playNext(it) },
+                                            onToggleFavorite = { viewModel.toggleFavorite(it) },
+                                            onCreatePlaylist = { viewModel.createPlaylist(it) },
+                                            onRenamePlaylist = { id, name -> viewModel.renamePlaylist(id, name) },
+                                            onDeletePlaylist = { viewModel.deletePlaylist(it) },
+                                            onExportPlaylistM3u = { name, list -> viewModel.exportPlaylistM3u(name, list) }
+                                        )
+
+                                        ShizukaTab.PLAYLISTS -> AlbumsScreen(
+                                            mode = CrateMode.PLAYLISTS,
+                                            library = library,
+                                            playback = playback,
+                                            bottomPadding = contentBottomPadding,
+                                            onPlayTracks = { list, idx, shuf -> viewModel.playTracks(list, idx, shuf) },
+                                            onTrackMore = { track, plId -> optionsContext = track to plId },
+                                            onPlayNext = { viewModel.playNext(it) },
+                                            onToggleFavorite = { viewModel.toggleFavorite(it) },
+                                            onCreatePlaylist = { viewModel.createPlaylist(it) },
+                                            onRenamePlaylist = { id, name -> viewModel.renamePlaylist(id, name) },
+                                            onDeletePlaylist = { viewModel.deletePlaylist(it) },
+                                            onExportPlaylistM3u = { name, list -> viewModel.exportPlaylistM3u(name, list) }
+                                        )
+
+                                        ShizukaTab.FOLDERS -> SongsScreen(
+                                            showFolders = true,
+                                            library = library,
+                                            playback = playback,
+                                            selectedTrackIds = selectedTrackIds,
+                                            bottomPadding = contentBottomPadding,
+                                            onSortChange = { viewModel.setSortOrder(it) },
+                                            onPlayTrack = { list, idx, shuf -> viewModel.playTracks(list, idx, shuf) },
+                                            onTrackMore = { optionsContext = it to null },
+                                            onPlayNext = { viewModel.playNext(it) },
+                                            onToggleFavorite = { viewModel.toggleFavorite(it) },
+                                            onToggleSelectTrack = toggleSelectTrack,
+                                            onVisibleTracksChanged = { visibleSelectableTracks = it },
+                                            onHideFolder = { viewModel.toggleExcludedFolder(it) }
+                                        )
+                                    }
                                 }
                             }
 
-                            // Floating Liquid-Glass Top Chrome (Shoji Menu + 3-Space Pill + Morphing Search)
-                            HibikiTopBar(
-                                selectedSpace = selectedSpace,
-                                isDrawerOpen = isDrawerOpen,
-                                isSearchActive = isSearchActive,
-                                searchQuery = library.searchQuery,
-                                onToggleDrawer = { isDrawerOpen = !isDrawerOpen },
-                                onSelectSpace = { space ->
-                                    selectedSpaceName = space.name
-                                },
-                                onToggleSearch = { active ->
-                                    isSearchActive = active
-                                    if (active) {
-                                        selectedSpaceName = HibikiSpace.INDEX.name
-                                    } else {
-                                        viewModel.setSearchQuery("")
-                                    }
-                                },
-                                onSearchQueryChange = { q ->
-                                    viewModel.setSearchQuery(q)
-                                    if (selectedSpace != HibikiSpace.INDEX) {
-                                        selectedSpaceName = HibikiSpace.INDEX.name
-                                    }
-                                },
-                                modifier = Modifier.align(Alignment.TopCenter)
-                            )
+                            // Bottom Overlay: Multi-Select Action Bar OR Floating Liquid-Glass Now Playing Island
+                            val selectedTracks = remember(selectedTrackIds, library.allTracks) {
+                                if (selectedTrackIds.isEmpty()) emptyList()
+                                else library.allTracks.filter { it.id in selectedTrackIds }
+                            }
 
-                            // Floating Liquid-Glass Now Playing Island (Zero Bottom Nav Bar!)
+                            androidx.compose.animation.AnimatedVisibility(
+                                visible = selectedTrackIds.isNotEmpty(),
+                                enter = slideInVertically { it } + fadeIn(tween(180)),
+                                exit = slideOutVertically { it } + fadeOut(tween(140)),
+                                modifier = Modifier.align(Alignment.BottomCenter)
+                            ) {
+                                MultiSelectActionBar(
+                                    selectedCount = selectedTracks.size,
+                                    onPlayNext = {
+                                        viewModel.batchPlayNext(selectedTracks)
+                                        selectedTrackIds = emptySet()
+                                    },
+                                    onAddToQueue = {
+                                        viewModel.batchAddToQueue(selectedTracks)
+                                        selectedTrackIds = emptySet()
+                                    },
+                                    onAddToPlaylist = {
+                                        showBatchPlaylistSheet = true
+                                    },
+                                    onFavoriteAll = {
+                                        viewModel.batchFavorite(selectedTracks)
+                                        selectedTrackIds = emptySet()
+                                    }
+                                )
+                            }
+
                             val currentTrack = playback.currentTrack
-                            if (currentTrack != null) {
+                            if (currentTrack != null && selectedTrackIds.isEmpty()) {
                                 Box(
                                     modifier = Modifier
                                         .align(Alignment.BottomCenter)
@@ -427,18 +534,20 @@ private fun TakamuraHibikiRoot(
                                 }
                             }
 
-                            // Slide-Out Japanese Shoji Navigation Drawer
+                            // Calm Japanese Shoji Slide-Out Drawer
                             ShojiNavigationDrawer(
                                 visible = isDrawerOpen,
-                                selectedSpace = selectedSpace,
+                                selectedTab = selectedTab,
                                 library = library,
                                 currentTheme = prefs.themePreset,
+                                currentFontScale = prefs.uiFontScale,
                                 eqEnabled = equalizer.enabled,
                                 onDismiss = { isDrawerOpen = false },
-                                onSelectSpace = { space -> selectedSpaceName = space.name },
+                                onSelectTab = { tab -> selectedTabName = tab.name },
                                 onOpenSoundStudio = { showSoundStudio = true },
                                 onOpenSettings = { showSettings = true },
                                 onSelectTheme = { viewModel.setThemePreset(it) },
+                                onSelectFontScale = { viewModel.setUiFontScale(it) },
                                 onRescan = { viewModel.manualRescan() }
                             )
                         }
@@ -478,14 +587,14 @@ private fun TakamuraHibikiRoot(
                         val s = 1f - predictiveBackShrink * 0.05f
                         scaleX = s
                         scaleY = s
-                        val topCornerPx = (26.dp.toPx() * (1f - exp) + 22.dp.toPx() * predictiveBackShrink)
+                        val topCornerPx = (24.dp.toPx() * (1f - exp) + 22.dp.toPx() * predictiveBackShrink)
                         shape = RoundedCornerShape(topStart = topCornerPx.toDp(), topEnd = topCornerPx.toDp())
                         clip = topCornerPx > 1f
                     }
             )
         }
 
-        // Crisp Floating Status Pill
+        // Crisp Minimal Status Pill
         androidx.compose.animation.AnimatedVisibility(
             visible = toastMessage != null,
             enter = fadeIn() + slideInVertically { -it },
@@ -493,14 +602,14 @@ private fun TakamuraHibikiRoot(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .statusBarsPadding()
-                .padding(top = 66.dp)
+                .padding(top = 60.dp)
         ) {
             Row(
                 modifier = Modifier
                     .clip(CircleShape)
                     .background(colors.surfaceElevated)
-                    .prismalSpecularRim(cornerRadius = 20.dp, borderWidth = 1.dp)
-                    .padding(horizontal = 16.dp, vertical = 9.dp),
+                    .border(0.7.dp, colors.hairline, CircleShape)
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
@@ -509,13 +618,31 @@ private fun TakamuraHibikiRoot(
                     text = toastMessage ?: "",
                     color = colors.textPrimary,
                     fontSize = 12.5.sp,
-                    fontWeight = FontWeight.SemiBold
+                    fontWeight = FontWeight.Medium
                 )
             }
         }
     }
 
-    // Global Sound Studio Modal (Accessible from Shoji Drawer & Stage DSP chip)
+    // Batch Add-to-Playlist Sheet
+    if (showBatchPlaylistSheet && selectedTrackIds.isNotEmpty()) {
+        val idsList = selectedTrackIds.toList()
+        BatchPlaylistPickerSheet(
+            trackCount = idsList.size,
+            playlists = library.playlists,
+            onDismiss = { showBatchPlaylistSheet = false },
+            onSelectPlaylist = { plId ->
+                viewModel.batchAddToPlaylist(plId, idsList)
+                selectedTrackIds = emptySet()
+            },
+            onCreateAndAdd = { name ->
+                viewModel.createPlaylistAndAddTracks(name, idsList)
+                selectedTrackIds = emptySet()
+            }
+        )
+    }
+
+    // Global Sound Studio Modal
     if (showSoundStudio) {
         SoundStudioBottomSheet(
             equalizer = equalizer,
@@ -588,10 +715,8 @@ private fun PermissionOnboardingStage(
         contentAlignment = Alignment.Center
     ) {
         SumiCard(
-            modifier = Modifier
-                .fillMaxWidth()
-                .prismalSpecularRim(cornerRadius = 24.dp, borderWidth = 1.2.dp),
-            shape = RoundedCornerShape(24.dp),
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(20.dp),
             elevated = true
         ) {
             Column(
@@ -602,29 +727,29 @@ private fun PermissionOnboardingStage(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(54.dp)
+                        .size(50.dp)
                         .clip(RoundedCornerShape(14.dp))
-                        .background(colors.accent.copy(alpha = 0.16f))
-                        .border(1.2.dp, colors.accent, RoundedCornerShape(14.dp)),
+                        .background(colors.accent.copy(alpha = 0.14f))
+                        .border(1.dp, colors.accent.copy(alpha = 0.7f), RoundedCornerShape(14.dp)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text("響", color = colors.accent, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold)
+                    Text("静", color = colors.accent, fontSize = 24.sp, fontWeight = FontWeight.Bold)
                 }
                 Spacer(Modifier.height(16.dp))
                 Text(
-                    text = "TAKAMURA · HIBIKI v5.0",
+                    text = "TAKAMURA · SHIZUKA v6.0",
                     color = colors.textMuted,
                     fontFamily = TakamuraMonoFont,
-                    fontSize = 11.sp,
-                    letterSpacing = 1.6.sp
+                    fontSize = 10.5.sp,
+                    letterSpacing = 1.4.sp
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    text = "Offline Hi-Fi Studio",
+                    text = "Offline Hi-Fi Player",
                     color = colors.textPrimary,
-                    fontSize = 24.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    letterSpacing = (-0.5).sp
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = (-0.4).sp
                 )
                 Spacer(Modifier.height(10.dp))
                 Text(
@@ -634,14 +759,15 @@ private fun PermissionOnboardingStage(
                     lineHeight = 20.sp,
                     textAlign = TextAlign.Center
                 )
-                Spacer(Modifier.height(24.dp))
+                Spacer(Modifier.height(22.dp))
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(50.dp)
-                        .clip(RoundedCornerShape(14.dp))
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(12.dp))
                         .background(colors.primaryButton)
-                        .bouncingClickable(onClick = onGrantClick),
+                        .bouncingClickable(onClick = onGrantClick)
+                        .padding(vertical = 12.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(

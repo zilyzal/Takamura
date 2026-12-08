@@ -117,7 +117,7 @@ fun SettingsScreen(
                         Text("Settings", color = colors.textPrimary, fontSize = 24.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.6).sp)
                         Text("設定", color = colors.textMuted, fontSize = 12.sp, modifier = Modifier.padding(top = 2.dp))
                     }
-                    Text("TAKAMURA v5.0 HIBIKI · ANDROID 17 · 120HZ", color = colors.textMuted, fontFamily = TakamuraMonoFont, fontSize = 10.5.sp)
+                    Text("TAKAMURA v6.0 SHIZUKA · ANDROID 17 · 120HZ", color = colors.textMuted, fontFamily = TakamuraMonoFont, fontSize = 10.5.sp)
                 }
             }
         }
@@ -158,13 +158,13 @@ fun SettingsScreen(
                                                     .background(preset.primaryPreview)
                                                     .border(0.5.dp, colors.hairline, CircleShape)
                                             )
-                                            Text(preset.jpLabel, color = colors.textMuted, fontSize = 11.sp)
+                                            Text(preset.jpLabel, color = colors.textMuted, fontSize = 11.sp, maxLines = 1)
                                         }
                                         if (selected) {
                                             Icon(Icons.Rounded.Check, null, tint = preset.primaryPreview, modifier = Modifier.size(16.dp))
                                         }
                                     }
-                                    Text(preset.label, color = colors.textPrimary, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                    Text(preset.label, color = colors.textPrimary, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                             }
                             if (pair.size == 1) Spacer(Modifier.weight(1f))
@@ -174,45 +174,81 @@ fun SettingsScreen(
             }
         }
 
-        // 2. Display & Player View
+        // 2. Display, Text Size & Player View
         item(key = "display_card") {
             SumiCard(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    SettingsSectionTitle("DISPLAY & MOTION", "表示")
+                    SettingsSectionTitle("DISPLAY & TEXT", "表示")
 
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        PlayerStageStyle.entries.forEach { style ->
-                            val selected = prefs.defaultStageStyle == style
-                            Column(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(52.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(if (selected) colors.primaryButton else colors.background)
-                                    .border(0.7.dp, if (selected) colors.primaryButton else colors.hairline, RoundedCornerShape(12.dp))
-                                    .bouncingClickable { viewModel.setDefaultStageStyle(style) },
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center
-                            ) {
-                                Text(
-                                    text = style.label,
-                                    color = if (selected) colors.onPrimaryButton else colors.textPrimary,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1
-                                )
-                                Text(
-                                    text = style.jpLabel,
-                                    color = if (selected) colors.onPrimaryButton.copy(alpha = 0.72f) else colors.textMuted,
-                                    fontFamily = TakamuraMonoFont,
-                                    fontSize = 9.5.sp
-                                )
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Text Size", color = colors.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            com.takamura.domain.model.UiFontScale.entries.forEach { scale ->
+                                val selected = prefs.uiFontScale == scale
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(if (selected) colors.primaryButton else colors.background)
+                                        .border(0.7.dp, if (selected) colors.primaryButton else colors.hairline, RoundedCornerShape(10.dp))
+                                        .bouncingClickable { viewModel.setUiFontScale(scale) }
+                                        .padding(horizontal = 4.dp, vertical = 10.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = scale.label,
+                                        color = if (selected) colors.onPrimaryButton else colors.textSecondary,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    HairlineDivider()
+
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Default Now Playing Stage", color = colors.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            PlayerStageStyle.entries.forEach { style ->
+                                val selected = prefs.defaultStageStyle == style
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(if (selected) colors.primaryButton else colors.background)
+                                        .border(0.7.dp, if (selected) colors.primaryButton else colors.hairline, RoundedCornerShape(12.dp))
+                                        .bouncingClickable { viewModel.setDefaultStageStyle(style) }
+                                        .padding(horizontal = 6.dp, vertical = 10.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.Center
+                                ) {
+                                    Text(
+                                        text = style.label,
+                                        color = if (selected) colors.onPrimaryButton else colors.textPrimary,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                    Text(
+                                        text = style.jpLabel,
+                                        color = if (selected) colors.onPrimaryButton.copy(alpha = 0.72f) else colors.textMuted,
+                                        fontFamily = TakamuraMonoFont,
+                                        fontSize = 9.5.sp,
+                                        maxLines = 1
+                                    )
+                                }
                             }
                         }
                     }
 
                     if (!colors.isLight) {
-                        SettingToggleRow("Pure AMOLED Black (#000000)", "Zero pixel emission on Redmi Note 14S OLED", prefs.amoledBlack) {
+                        SettingToggleRow("Pure AMOLED Black (#000000)", "Zero pixel emission on OLED displays", prefs.amoledBlack) {
                             viewModel.setAmoledBlack(it)
                         }
                     }

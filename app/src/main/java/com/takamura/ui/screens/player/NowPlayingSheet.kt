@@ -264,8 +264,10 @@ fun NowPlayingSheet(
                                 Text(
                                     text = label,
                                     color = if (selected) colors.onPrimaryButton else colors.textSecondary,
-                                    fontSize = 12.5.sp,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                    fontSize = 12.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                             }
                         }
@@ -1203,21 +1205,23 @@ private fun UtilityChip(
     val tint = if (active) activeColor else colors.textSecondary
     Row(
         modifier = Modifier
-            .height(44.dp)
+            .height(42.dp)
             .clip(RoundedCornerShape(10.dp))
             .background(if (active) activeColor.copy(alpha = 0.14f) else Color.Transparent)
             .bouncingClickable(scaleDown = 0.94f, onClick = onClick)
-            .padding(horizontal = 10.dp),
+            .padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp)
     ) {
-        Icon(imageVector = icon, contentDescription = null, tint = tint, modifier = Modifier.size(17.dp))
+        Icon(imageVector = icon, contentDescription = null, tint = tint, modifier = Modifier.size(16.dp))
         Text(
             text = label,
             color = tint,
             fontFamily = TakamuraMonoFont,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Bold
+            fontSize = 10.5.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            softWrap = false
         )
     }
 }

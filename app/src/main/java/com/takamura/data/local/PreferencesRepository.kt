@@ -16,6 +16,7 @@ import com.takamura.domain.model.PlayerStageStyle
 import com.takamura.domain.model.ReverbPresetUi
 import com.takamura.domain.model.SortOrder
 import com.takamura.domain.model.ThemePreset
+import com.takamura.domain.model.UiFontScale
 import com.takamura.domain.model.UserPrefs
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -28,6 +29,7 @@ class PreferencesRepository(private val context: Context) {
     private object Keys {
         val AMOLED_BLACK = booleanPreferencesKey("amoled_black")
         val THEME_PRESET = stringPreferencesKey("theme_preset")
+        val UI_FONT_SCALE = stringPreferencesKey("ui_font_scale")
         val FLUID_SHADER = booleanPreferencesKey("fluid_shader")
         val WAVY_SEEKBAR = booleanPreferencesKey("wavy_seekbar")
         val STAGE_STYLE = stringPreferencesKey("stage_style")
@@ -64,6 +66,10 @@ class PreferencesRepository(private val context: Context) {
             ThemePreset.valueOf(p[Keys.THEME_PRESET] ?: ThemePreset.SUMI_SHU.name)
         }.getOrDefault(ThemePreset.SUMI_SHU)
 
+        val fontScale = runCatching {
+            UiFontScale.valueOf(p[Keys.UI_FONT_SCALE] ?: UiFontScale.AUTO.name)
+        }.getOrDefault(UiFontScale.AUTO)
+
         val stage = runCatching {
             PlayerStageStyle.valueOf(p[Keys.STAGE_STYLE] ?: PlayerStageStyle.ARTWORK.name)
         }.getOrDefault(PlayerStageStyle.ARTWORK)
@@ -71,6 +77,7 @@ class PreferencesRepository(private val context: Context) {
         UserPrefs(
             amoledBlack = p[Keys.AMOLED_BLACK] ?: true,
             themePreset = theme,
+            uiFontScale = fontScale,
             fluidShaderEnabled = p[Keys.FLUID_SHADER] ?: true,
             wavySeekbarEnabled = p[Keys.WAVY_SEEKBAR] ?: true,
             defaultStageStyle = stage,
@@ -160,6 +167,10 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun setThemePreset(preset: ThemePreset) {
         context.takamuraPrefs.edit { it[Keys.THEME_PRESET] = preset.name }
+    }
+
+    suspend fun setUiFontScale(scale: UiFontScale) {
+        context.takamuraPrefs.edit { it[Keys.UI_FONT_SCALE] = scale.name }
     }
 
     suspend fun setFluidShader(enabled: Boolean) {

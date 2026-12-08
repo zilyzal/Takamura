@@ -250,12 +250,20 @@ data class EqualizerState(
     val reverbPreset: ReverbPresetUi = ReverbPresetUi.OFF
 )
 
+enum class UiFontScale(val label: String, val scaleOverride: Float?) {
+    AUTO("Auto", null),
+    COMPACT("Compact", 0.90f),
+    STANDARD("Standard", 1.00f),
+    LARGE("Large", 1.14f)
+}
+
 @Immutable
 data class UserPrefs(
     val amoledBlack: Boolean = true,
     val themePreset: ThemePreset = ThemePreset.SUMI_SHU,
+    val uiFontScale: UiFontScale = UiFontScale.AUTO,
     val fluidShaderEnabled: Boolean = true,
-    val wavySeekbarEnabled: Boolean = false,
+    val wavySeekbarEnabled: Boolean = true,
     val defaultStageStyle: PlayerStageStyle = PlayerStageStyle.ARTWORK,
     val pitchLockedSpeed: Boolean = true,
     val audioOffloadEnabled: Boolean = false,

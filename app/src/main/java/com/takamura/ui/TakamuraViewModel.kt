@@ -327,6 +327,47 @@ class TakamuraViewModel(private val container: AppContainer) : ViewModel() {
         postNotice("Listening history cleared")
     }
 
+    // Multi-Select Batch Operations
+    fun batchPlayNext(tracks: List<Track>) {
+        if (tracks.isEmpty()) return
+        tracks.asReversed().forEach { playback.playNext(it) }
+        postNotice("Queued ${tracks.size} tracks next")
+    }
+
+    fun batchAddToQueue(tracks: List<Track>) {
+        if (tracks.isEmpty()) return
+        tracks.forEach { playback.addToQueue(it) }
+        postNotice("Added ${tracks.size} tracks to queue")
+    }
+
+    fun batchFavorite(tracks: List<Track>) = viewModelScope.launch {
+        if (tracks.isEmpty()) return@launch
+        val unloved = tracks.filter { !it.isFavorite }
+        val targets = unloved.ifEmpty { tracks }
+        targets.forEach { repo.toggleFavorite(it.id, it.isFavorite) }
+        postNotice(if (unloved.isNotEmpty()) "Loved ${unloved.size} tracks" else "Removed ${tracks.size} from Loved")
+    }
+
+    fun batchAddToPlaylist(playlistId: Long, trackIds: List<Long>) = viewModelScope.launch {
+        if (trackIds.isEmpty()) return@launch
+        trackIds.forEach { repo.addTrackToPlaylist(playlistId, it) }
+        postNotice("Added ${trackIds.size} tracks to playlist")
+    }
+
+    fun createPlaylistAndAddTracks(name: String, trackIds: List<Long>) = viewModelScope.launch {
+        if (name.isBlank() || trackIds.isEmpty()) return@launch
+        val first = trackIds.first()
+        repo.createPlaylistAndAddTrack(name, first)
+        if (trackIds.size > 1) {
+            delay(150L)
+            val created = libraryState.value.playlists.firstOrNull { it.name == name }
+            if (created != null) {
+                trackIds.drop(1).forEach { repo.addTrackToPlaylist(created.id, it) }
+            }
+        }
+        postNotice("Saved ${trackIds.size} tracks to \"$name\"")
+    }
+
     // Sound Studio & DSP
     fun setEqEnabled(enabled: Boolean) = fx.setEnabled(enabled)
     fun applyEqPreset(index: Int) = fx.applyPreset(index)
@@ -338,6 +379,7 @@ class TakamuraViewModel(private val container: AppContainer) : ViewModel() {
     // Preferences
     fun setAmoledBlack(enabled: Boolean) = viewModelScope.launch { repo.prefsRepo.setAmoledBlack(enabled) }
     fun setThemePreset(preset: ThemePreset) = viewModelScope.launch { repo.prefsRepo.setThemePreset(preset) }
+    fun setUiFontScale(scale: com.takamura.domain.model.UiFontScale) = viewModelScope.launch { repo.prefsRepo.setUiFontScale(scale) }
     fun setFluidShader(enabled: Boolean) = viewModelScope.launch { repo.prefsRepo.setFluidShader(enabled) }
     fun setWavySeekbar(enabled: Boolean) = viewModelScope.launch { repo.prefsRepo.setWavySeekbar(enabled) }
     fun setDefaultStageStyle(style: PlayerStageStyle) = viewModelScope.launch { repo.prefsRepo.setDefaultStageStyle(style) }

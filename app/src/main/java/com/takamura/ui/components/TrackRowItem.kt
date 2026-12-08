@@ -5,9 +5,11 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -29,6 +31,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
@@ -66,10 +69,12 @@ import com.takamura.ui.theme.TakamuraMonoFont
 import kotlinx.coroutines.launch
 
 /**
- * Clean Frameless Japanese Minimalist Track Row:
- * - Crisp 48dp artwork (9dp corners), clean typography, optional mono index, subtle inset hairline
- * - Swipe right to Queue Next
+ * Calm Frameless Japanese Track Row (v6.0 SHIZUKA):
+ * - Breathable 52dp artwork (10dp corners), refined quiet typography, subtle inset hairline
+ * - Dual elastic swipes: Swipe Right = Queue Next, Swipe Left = Toggle Love
+ * - Long-press Multi-Select support with animated selection badge
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun TrackRowItem(
     track: Track,
@@ -79,6 +84,9 @@ fun TrackRowItem(
     onMoreClick: () -> Unit,
     onPlayNext: () -> Unit,
     onToggleFavorite: () -> Unit,
+    isSelectionMode: Boolean = false,
+    isSelected: Boolean = false,
+    onLongClick: (() -> Unit)? = null,
     indexLabel: String? = null,
     showArtwork: Boolean = true,
     showDivider: Boolean = true,
@@ -90,7 +98,11 @@ fun TrackRowItem(
     val swipeOffset = remember { Animatable(0f) }
 
     val rowBg by animateColorAsState(
-        targetValue = if (isCurrent) colors.accent.copy(alpha = 0.08f) else Color.Transparent,
+        targetValue = when {
+            isSelected -> colors.accent.copy(alpha = 0.14f)
+            isCurrent -> colors.accent.copy(alpha = 0.07f)
+            else -> Color.Transparent
+        },
         animationSpec = spring(stiffness = Spring.StiffnessMedium),
         label = "rowHighlight"
     )
@@ -98,11 +110,11 @@ fun TrackRowItem(
     Column(modifier = modifier.fillMaxWidth()) {
         Box(modifier = Modifier.fillMaxWidth()) {
             // Swipe Right Reveal -> Queue Next
-            if (swipeOffset.value > 6f) {
+            if (!isSelectionMode && swipeOffset.value > 6f) {
                 Row(
                     modifier = Modifier
                         .matchParentSize()
-                        .background(colors.accent.copy(alpha = 0.16f))
+                        .background(colors.accent.copy(alpha = 0.14f))
                         .padding(start = 20.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -114,29 +126,29 @@ fun TrackRowItem(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "Play Next · 次曲",
+                        text = "Play Next",
                         color = colors.accent,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold
                     )
                 }
             }
 
             // Swipe Left Reveal -> Love / Unlove
-            if (swipeOffset.value < -6f) {
+            if (!isSelectionMode && swipeOffset.value < -6f) {
                 Row(
                     modifier = Modifier
                         .matchParentSize()
-                        .background(colors.shuRed.copy(alpha = 0.16f))
+                        .background(colors.shuRed.copy(alpha = 0.14f))
                         .padding(end = 20.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.End
                 ) {
                     Text(
-                        text = if (track.isFavorite) "Remove Love" else "Love · 喜愛",
+                        text = if (track.isFavorite) "Remove Love" else "Love",
                         color = colors.shuRed,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Icon(
@@ -153,45 +165,59 @@ fun TrackRowItem(
                     .fillMaxWidth()
                     .graphicsLayer { translationX = swipeOffset.value }
                     .background(rowBg)
-                    .pointerInput(track.id, track.isFavorite) {
-                        detectHorizontalDragGestures(
-                            onHorizontalDrag = { change, delta ->
-                                val next = (swipeOffset.value + delta).coerceIn(-150f, 150f)
-                                if (kotlin.math.abs(next) > 2f) {
-                                    change.consume()
-                                    scope.launch { swipeOffset.snapTo(next) }
-                                }
-                            },
-                            onDragEnd = {
-                                when {
-                                    swipeOffset.value > 76f -> {
-                                        view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                                        onPlayNext()
+                    .then(
+                        if (!isSelectionMode) {
+                            Modifier.pointerInput(track.id, track.isFavorite) {
+                                detectHorizontalDragGestures(
+                                    onHorizontalDrag = { change, delta ->
+                                        val next = (swipeOffset.value + delta).coerceIn(-145f, 145f)
+                                        if (kotlin.math.abs(next) > 2f) {
+                                            change.consume()
+                                            scope.launch { swipeOffset.snapTo(next) }
+                                        }
+                                    },
+                                    onDragEnd = {
+                                        when {
+                                            swipeOffset.value > 74f -> {
+                                                view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                                                onPlayNext()
+                                            }
+                                            swipeOffset.value < -74f -> {
+                                                view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                                                onToggleFavorite()
+                                            }
+                                        }
+                                        scope.launch {
+                                            swipeOffset.animateTo(
+                                                0f,
+                                                spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium)
+                                            )
+                                        }
+                                    },
+                                    onDragCancel = {
+                                        scope.launch {
+                                            swipeOffset.animateTo(0f, spring(dampingRatio = Spring.DampingRatioNoBouncy))
+                                        }
                                     }
-                                    swipeOffset.value < -76f -> {
-                                        view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                                        onToggleFavorite()
-                                    }
-                                }
-                                scope.launch {
-                                    swipeOffset.animateTo(
-                                        0f,
-                                        spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium)
-                                    )
-                                }
-                            },
-                            onDragCancel = {
-                                scope.launch {
-                                    swipeOffset.animateTo(0f, spring(dampingRatio = Spring.DampingRatioNoBouncy))
-                                }
+                                )
                             }
-                        )
-                    }
-                    .clickable {
-                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                        onClick()
-                    }
-                    .padding(horizontal = 18.dp, vertical = 10.dp),
+                        } else {
+                            Modifier
+                        }
+                    )
+                    .combinedClickable(
+                        onClick = {
+                            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                            onClick()
+                        },
+                        onLongClick = onLongClick?.let { cb ->
+                            {
+                                view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                                cb()
+                            }
+                        }
+                    )
+                    .padding(horizontal = 18.dp, vertical = 11.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (indexLabel != null) {
@@ -210,7 +236,7 @@ fun TrackRowItem(
                 }
 
                 if (showArtwork) {
-                    Box(modifier = Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                    Box(modifier = Modifier.size(52.dp), contentAlignment = Alignment.Center) {
                         AlbumArtImage(
                             albumId = track.albumId,
                             trackId = track.id,
@@ -218,22 +244,32 @@ fun TrackRowItem(
                             artworkUri = track.artworkUri,
                             filePath = track.filePath,
                             contentDescription = track.title,
-                            cornerRadius = 9.dp,
+                            cornerRadius = 10.dp,
                             modifier = Modifier.fillMaxSize()
                         )
-                        if (isCurrent) {
+                        if (isSelected) {
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .clip(RoundedCornerShape(9.dp))
-                                    .background(Color.Black.copy(alpha = 0.58f)),
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(colors.accent.copy(alpha = 0.85f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Rounded.Check, "Selected", tint = colors.onAccent, modifier = Modifier.size(24.dp))
+                            }
+                        } else if (isCurrent) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Color.Black.copy(alpha = 0.54f)),
                                 contentAlignment = Alignment.Center
                             ) {
                                 AnimatedSpectrumBars(isPlaying = isPlaying, color = colors.accent)
                             }
                         }
                     }
-                    Spacer(modifier = Modifier.width(13.dp))
+                    Spacer(modifier = Modifier.width(14.dp))
                 }
 
                 Column(modifier = Modifier.weight(1f)) {
@@ -245,7 +281,7 @@ fun TrackRowItem(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Spacer(modifier = Modifier.height(2.5.dp))
+                    Spacer(modifier = Modifier.height(3.dp))
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -253,7 +289,7 @@ fun TrackRowItem(
                         if (track.isLossless) {
                             Box(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(3.dp))
+                                    .clip(RoundedCornerShape(4.dp))
                                     .background(colors.emerald.copy(alpha = 0.14f))
                                     .padding(horizontal = 4.dp, vertical = 1.dp)
                             ) {
@@ -269,13 +305,13 @@ fun TrackRowItem(
                         Text(
                             text = track.artist,
                             color = colors.textSecondary,
-                            fontSize = 12.2.sp,
+                            fontSize = 12.5.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false)
                         )
                         Text(
-                            text = formatDuration(track.durationMs),
+                            text = "· ${formatDuration(track.durationMs)}",
                             color = colors.textMuted,
                             fontFamily = TakamuraMonoFont,
                             fontSize = 11.sp,
@@ -284,31 +320,48 @@ fun TrackRowItem(
                     }
                 }
 
-                HeartBurstButton(
-                    isFavorite = track.isFavorite,
-                    onClick = onToggleFavorite,
-                    iconSize = 18.dp
-                )
+                if (isSelectionMode) {
+                    Box(
+                        modifier = Modifier
+                            .size(24.dp)
+                            .clip(CircleShape)
+                            .background(if (isSelected) colors.accent else Color.Transparent)
+                            .border(1.5.dp, if (isSelected) colors.accent else colors.textMuted, CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (isSelected) {
+                            Icon(Icons.Rounded.Check, null, tint = colors.onAccent, modifier = Modifier.size(15.dp))
+                        }
+                    }
+                } else {
+                    if (track.isFavorite) {
+                        HeartBurstButton(
+                            isFavorite = true,
+                            onClick = onToggleFavorite,
+                            iconSize = 17.dp
+                        )
+                    }
 
-                Box(
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(CircleShape)
-                        .bouncingClickable(scaleDown = 0.90f, onClick = onMoreClick),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.MoreVert,
-                        contentDescription = "Track options",
-                        tint = colors.textMuted,
-                        modifier = Modifier.size(19.dp)
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .bouncingClickable(scaleDown = 0.90f, onClick = onMoreClick),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.MoreVert,
+                            contentDescription = "Track options",
+                            tint = colors.textMuted,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
                 }
             }
         }
 
         if (showDivider) {
-            HairlineDivider(modifier = Modifier.padding(start = if (showArtwork) 76.dp else 44.dp, end = 16.dp))
+            HairlineDivider(modifier = Modifier.padding(start = if (showArtwork) 84.dp else 46.dp, end = 18.dp))
         }
     }
 }
@@ -621,3 +674,103 @@ private fun OptionActionRow(
         Text(text = label, color = tint, fontSize = 14.5.sp, fontWeight = FontWeight.Medium)
     }
 }
+
+@Composable
+fun BatchPlaylistPickerSheet(
+    trackCount: Int,
+    playlists: List<Playlist>,
+    onDismiss: () -> Unit,
+    onSelectPlaylist: (Long) -> Unit,
+    onCreateAndAdd: (String) -> Unit
+) {
+    val colors = LocalTakamuraColors.current
+    var newName by remember { mutableStateOf("") }
+
+    TakamuraBottomSheet(onDismiss = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                text = "Add $trackCount tracks to playlist",
+                color = colors.textPrimary,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold
+            )
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                OutlinedTextField(
+                    value = newName,
+                    onValueChange = { newName = it },
+                    placeholder = { Text("New playlist name", color = colors.textMuted, fontSize = 13.5.sp) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = colors.accent,
+                        unfocusedBorderColor = colors.hairline,
+                        focusedTextColor = colors.textPrimary,
+                        unfocusedTextColor = colors.textPrimary,
+                        cursorColor = colors.accent
+                    ),
+                    modifier = Modifier.weight(1f)
+                )
+                Box(
+                    modifier = Modifier
+                        .size(50.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(colors.accent)
+                        .bouncingClickable {
+                            if (newName.isNotBlank()) {
+                                onCreateAndAdd(newName.trim())
+                                onDismiss()
+                            }
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Rounded.Add, "Create playlist", tint = colors.onAccent)
+                }
+            }
+
+            if (playlists.isNotEmpty()) {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(220.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    items(playlists, key = { it.id }) { pl ->
+                        SumiCard(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    onSelectPlaylist(pl.id)
+                                    onDismiss()
+                                },
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(pl.name, color = colors.textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                                Text("${pl.trackIds.size}", color = colors.textMuted, fontFamily = TakamuraMonoFont, fontSize = 11.5.sp)
+                            }
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+        }
+    }
+}
+
