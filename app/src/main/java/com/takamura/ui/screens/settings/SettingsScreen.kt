@@ -117,7 +117,7 @@ fun SettingsScreen(
                         Text("Settings", color = colors.textPrimary, fontSize = 24.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.6).sp)
                         Text("設定", color = colors.textMuted, fontSize = 12.sp, modifier = Modifier.padding(top = 2.dp))
                     }
-                    Text("TAKAMURA v4.1 SUMI · ANDROID 17 · 120HZ", color = colors.textMuted, fontFamily = TakamuraMonoFont, fontSize = 10.5.sp)
+                    Text("TAKAMURA v5.0 HIBIKI · ANDROID 17 · 120HZ", color = colors.textMuted, fontFamily = TakamuraMonoFont, fontSize = 10.5.sp)
                 }
             }
         }
@@ -183,21 +183,29 @@ fun SettingsScreen(
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         PlayerStageStyle.entries.forEach { style ->
                             val selected = prefs.defaultStageStyle == style
-                            Box(
+                            Column(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(44.dp)
-                                    .clip(RoundedCornerShape(10.dp))
+                                    .height(52.dp)
+                                    .clip(RoundedCornerShape(12.dp))
                                     .background(if (selected) colors.primaryButton else colors.background)
-                                    .border(0.7.dp, if (selected) colors.primaryButton else colors.hairline, RoundedCornerShape(10.dp))
+                                    .border(0.7.dp, if (selected) colors.primaryButton else colors.hairline, RoundedCornerShape(12.dp))
                                     .bouncingClickable { viewModel.setDefaultStageStyle(style) },
-                                contentAlignment = Alignment.Center
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center
                             ) {
                                 Text(
-                                    text = "${style.label} · ${style.jpLabel}",
-                                    color = if (selected) colors.onPrimaryButton else colors.textSecondary,
-                                    fontSize = 12.5.sp,
-                                    fontWeight = FontWeight.Bold
+                                    text = style.label,
+                                    color = if (selected) colors.onPrimaryButton else colors.textPrimary,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1
+                                )
+                                Text(
+                                    text = style.jpLabel,
+                                    color = if (selected) colors.onPrimaryButton.copy(alpha = 0.72f) else colors.textMuted,
+                                    fontFamily = TakamuraMonoFont,
+                                    fontSize = 9.5.sp
                                 )
                             }
                         }

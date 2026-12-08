@@ -97,6 +97,7 @@ fun TrackRowItem(
 
     Column(modifier = modifier.fillMaxWidth()) {
         Box(modifier = Modifier.fillMaxWidth()) {
+            // Swipe Right Reveal -> Queue Next
             if (swipeOffset.value > 6f) {
                 Row(
                     modifier = Modifier
@@ -113,10 +114,36 @@ fun TrackRowItem(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "Play Next",
+                        text = "Play Next · 次曲",
                         color = colors.accent,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+
+            // Swipe Left Reveal -> Love / Unlove
+            if (swipeOffset.value < -6f) {
+                Row(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .background(colors.shuRed.copy(alpha = 0.16f))
+                        .padding(end = 20.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    Text(
+                        text = if (track.isFavorite) "Remove Love" else "Love · 喜愛",
+                        color = colors.shuRed,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Icon(
+                        imageVector = if (track.isFavorite) Icons.Rounded.FavoriteBorder else Icons.Rounded.Favorite,
+                        contentDescription = "Toggle Favorite",
+                        tint = colors.shuRed,
+                        modifier = Modifier.size(18.dp)
                     )
                 }
             }
@@ -126,24 +153,37 @@ fun TrackRowItem(
                     .fillMaxWidth()
                     .graphicsLayer { translationX = swipeOffset.value }
                     .background(rowBg)
-                    .pointerInput(track.id) {
+                    .pointerInput(track.id, track.isFavorite) {
                         detectHorizontalDragGestures(
                             onHorizontalDrag = { change, delta ->
-                                val next = (swipeOffset.value + delta).coerceIn(0f, 150f)
-                                if (next > 0f) {
+                                val next = (swipeOffset.value + delta).coerceIn(-150f, 150f)
+                                if (kotlin.math.abs(next) > 2f) {
                                     change.consume()
                                     scope.launch { swipeOffset.snapTo(next) }
                                 }
                             },
                             onDragEnd = {
-                                if (swipeOffset.value > 78f) {
-                                    view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                                    onPlayNext()
+                                when {
+                                    swipeOffset.value > 76f -> {
+                                        view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                                        onPlayNext()
+                                    }
+                                    swipeOffset.value < -76f -> {
+                                        view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                                        onToggleFavorite()
+                                    }
                                 }
-                                scope.launch { swipeOffset.animateTo(0f, spring(dampingRatio = Spring.DampingRatioNoBouncy)) }
+                                scope.launch {
+                                    swipeOffset.animateTo(
+                                        0f,
+                                        spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium)
+                                    )
+                                }
                             },
                             onDragCancel = {
-                                scope.launch { swipeOffset.animateTo(0f, spring()) }
+                                scope.launch {
+                                    swipeOffset.animateTo(0f, spring(dampingRatio = Spring.DampingRatioNoBouncy))
+                                }
                             }
                         )
                     }

@@ -89,6 +89,12 @@ class PlaybackController(
                 val safePos = saved.positionMs.coerceIn(0L, targetTrack.durationMs.coerceAtLeast(0L))
 
                 currentQueueTracks = restoredTracks
+                mc.shuffleModeEnabled = saved.shuffleEnabled
+                mc.repeatMode = when (saved.repeatMode) {
+                    RepeatModeUi.ALL -> Player.REPEAT_MODE_ALL
+                    RepeatModeUi.ONE -> Player.REPEAT_MODE_ONE
+                    RepeatModeUi.OFF -> Player.REPEAT_MODE_OFF
+                }
                 mc.setMediaItems(restoredTracks.map { it.toMediaItem() }, safeIndex, safePos)
                 mc.prepare()
                 mc.pause()
@@ -104,8 +110,14 @@ class PlaybackController(
         val ids = currentQueueTracks.map { it.id }
         val idx = m.currentMediaItemIndex.coerceIn(0, (ids.size - 1).coerceAtLeast(0))
         val pos = m.currentPosition.coerceAtLeast(0L)
+        val shuf = m.shuffleModeEnabled
+        val rep = when (m.repeatMode) {
+            Player.REPEAT_MODE_ALL -> RepeatModeUi.ALL
+            Player.REPEAT_MODE_ONE -> RepeatModeUi.ONE
+            else -> RepeatModeUi.OFF
+        }
         scope.launch(Dispatchers.IO) {
-            runCatching { repository.prefsRepo.savePlaybackSession(ids, idx, pos) }
+            runCatching { repository.prefsRepo.savePlaybackSession(ids, idx, pos, shuf, rep) }
         }
     }
 
@@ -358,20 +370,30 @@ class PlaybackController(
         _metaState.update { it.copy(lyricOffsetMs = 0L) }
     }
 
+    private var isFadingOut: Boolean = false
+
     fun togglePlayPause() {
         withController { mc ->
             fadeJob?.cancel()
-            if (mc.isPlaying) {
+            val shouldPause = mc.isPlaying && !isFadingOut
+            isFadingOut = false
+            if (shouldPause) {
                 if (smoothFadeEnabled) {
+                    isFadingOut = true
+                    _metaState.update { it.copy(isPlaying = false) }
                     fadeJob = scope.launch {
-                        for (step in 6 downTo 1) {
-                            mc.volume = (step / 6f) * (step / 6f)
-                            delay(24L)
+                        try {
+                            for (step in 5 downTo 1) {
+                                mc.volume = (step / 5f) * (step / 5f)
+                                delay(22L)
+                            }
+                            mc.pause()
+                        } finally {
+                            isFadingOut = false
+                            mc.volume = 1f
+                            syncFromPlayer(mc)
+                            saveSessionSnapshot(mc)
                         }
-                        mc.pause()
-                        mc.volume = 1f
-                        syncFromPlayer(mc)
-                        saveSessionSnapshot(mc)
                     }
                 } else {
                     mc.pause()
@@ -384,15 +406,19 @@ class PlaybackController(
                     mc.seekTo(0, 0L)
                 }
                 if (smoothFadeEnabled) {
-                    mc.volume = 0.08f
+                    mc.volume = 0.12f
                     mc.play()
+                    _metaState.update { it.copy(isPlaying = true) }
                     syncFromPlayer(mc)
                     fadeJob = scope.launch {
-                        for (step in 1..6) {
-                            mc.volume = (step / 6f)
-                            delay(24L)
+                        try {
+                            for (step in 1..5) {
+                                mc.volume = step / 5f
+                                delay(22L)
+                            }
+                        } finally {
+                            mc.volume = 1f
                         }
-                        mc.volume = 1f
                     }
                 } else {
                     mc.volume = 1f

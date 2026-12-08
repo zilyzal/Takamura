@@ -51,6 +51,7 @@ import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.Forward10
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Loop
 import androidx.compose.material.icons.rounded.Lyrics
@@ -63,6 +64,7 @@ import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.ViewCarousel
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -109,7 +111,6 @@ import com.takamura.ui.components.AnimatedSpectrumBars
 import com.takamura.ui.components.AudioInspectorSheet
 import com.takamura.ui.components.HairlineDivider
 import com.takamura.ui.components.HeartBurstButton
-import com.takamura.ui.components.MinimalVinylDisc
 import com.takamura.ui.components.PrecisionWaveScrubber
 import com.takamura.ui.components.StudioRotaryKnob
 import com.takamura.ui.components.SumiCanvasBackdrop
@@ -117,6 +118,12 @@ import com.takamura.ui.components.SumiCard
 import com.takamura.ui.components.TakamuraBottomSheet
 import com.takamura.ui.components.TakamuraSwitch
 import com.takamura.ui.components.bouncingClickable
+import com.takamura.ui.motion.AcousticPulsePlayButton
+import com.takamura.ui.motion.InteractiveScratchVinyl
+import com.takamura.ui.motion.LiveMirroredVisualizer
+import com.takamura.ui.motion.RollingDigitText
+import com.takamura.ui.motion.prismalSpecularRim
+import com.takamura.ui.motion.prismalTouchRipple
 import com.takamura.ui.theme.LocalReducedMotion
 import com.takamura.ui.theme.LocalTakamuraColors
 import com.takamura.ui.theme.TakamuraMonoFont
@@ -231,54 +238,64 @@ fun NowPlayingSheet(
                         )
                     }
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    // Liquid-Glass Mode Pill (Stage / Lyrics / Queue)
+                    Row(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(colors.surfaceElevated.copy(alpha = 0.85f))
+                            .prismalSpecularRim(cornerRadius = 20.dp, borderWidth = 1.dp)
+                            .padding(horizontal = 4.dp, vertical = 3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         listOf("Stage", "Lyrics", "Queue").forEachIndexed { idx, label ->
                             val selected = activeMode == idx
-                            Column(
+                            Box(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
+                                    .clip(CircleShape)
+                                    .background(if (selected) colors.primaryButton else Color.Transparent)
                                     .clickable(role = Role.Tab) {
                                         view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                                         activeMode = idx
                                     }
-                                    .padding(horizontal = 6.dp, vertical = 8.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
+                                    .padding(horizontal = 13.dp, vertical = 7.dp),
+                                contentAlignment = Alignment.Center
                             ) {
                                 Text(
                                     text = label,
-                                    color = if (selected) colors.textPrimary else colors.textMuted,
-                                    fontSize = 13.5.sp,
+                                    color = if (selected) colors.onPrimaryButton else colors.textSecondary,
+                                    fontSize = 12.5.sp,
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                                )
-                                Spacer(Modifier.height(3.dp))
-                                Box(
-                                    modifier = Modifier
-                                        .width(if (selected) 16.dp else 0.dp)
-                                        .height(2.dp)
-                                        .background(if (selected) colors.accent else Color.Transparent)
                                 )
                             }
                         }
                     }
 
+                    // 3-Way Live Visual Mode Button (Sleeve -> Turntable -> Waves)
+                    val modeIcon = when (stageStyle) {
+                        PlayerStageStyle.ARTWORK -> Icons.Rounded.ViewCarousel
+                        PlayerStageStyle.VINYL -> Icons.Rounded.Album
+                        PlayerStageStyle.VISUALIZER -> Icons.Rounded.GraphicEq
+                    }
                     Box(
                         modifier = Modifier
                             .size(TakamuraTouch.min)
                             .clip(CircleShape)
+                            .background(if (stageStyle != PlayerStageStyle.ARTWORK) colors.accent.copy(alpha = 0.16f) else Color.Transparent)
                             .bouncingClickable {
-                                stageStyle = if (stageStyle == PlayerStageStyle.ARTWORK) {
-                                    PlayerStageStyle.VINYL
-                                } else {
-                                    PlayerStageStyle.ARTWORK
+                                stageStyle = when (stageStyle) {
+                                    PlayerStageStyle.ARTWORK -> PlayerStageStyle.VINYL
+                                    PlayerStageStyle.VINYL -> PlayerStageStyle.VISUALIZER
+                                    PlayerStageStyle.VISUALIZER -> PlayerStageStyle.ARTWORK
                                 }
                                 activeMode = 0
                             },
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Album,
-                            contentDescription = "Switch artwork and vinyl view",
-                            tint = if (stageStyle == PlayerStageStyle.VINYL) colors.accent else colors.textSecondary,
+                            imageVector = modeIcon,
+                            contentDescription = "Cycle visual stage mode (${stageStyle.label})",
+                            tint = if (stageStyle != PlayerStageStyle.ARTWORK) colors.accent else colors.textSecondary,
                             modifier = Modifier.size(22.dp)
                         )
                     }
@@ -402,6 +419,7 @@ private fun CenterDynamicStage(
     playback: PlaybackMetaState,
     viewModel: TakamuraViewModel
 ) {
+    val colors = LocalTakamuraColors.current
     AnimatedContent(
         targetState = activeMode,
         transitionSpec = { fadeIn() togetherWith fadeOut() },
@@ -414,29 +432,121 @@ private fun CenterDynamicStage(
                     transitionSpec = { fadeIn() togetherWith fadeOut() },
                     label = "stageStyleSwitch"
                 ) { style ->
-                    if (style == PlayerStageStyle.VINYL) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth(0.84f)
-                                .aspectRatio(1f),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            MinimalVinylDisc(
-                                albumId = track.albumId,
-                                trackId = track.id,
-                                trackUri = track.contentUri,
-                                artworkUri = track.artworkUri,
-                                filePath = track.filePath,
-                                contentDescription = track.title,
-                                isPlaying = playback.isPlaying,
-                                modifier = Modifier.fillMaxSize()
+                    when (style) {
+                        PlayerStageStyle.VINYL -> {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(0.86f)
+                                        .aspectRatio(1f),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    InteractiveScratchVinyl(
+                                        albumId = track.albumId,
+                                        trackId = track.id,
+                                        trackUri = track.contentUri,
+                                        artworkUri = track.artworkUri,
+                                        filePath = track.filePath,
+                                        contentDescription = track.title,
+                                        isPlaying = playback.isPlaying,
+                                        onScratchDeltaMs = { delta -> viewModel.seekByMs(delta) },
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
+                                Text(
+                                    text = "円盤 · DRAG EDGE TO SCRUB",
+                                    color = colors.textMuted,
+                                    fontFamily = TakamuraMonoFont,
+                                    fontSize = 9.5.sp,
+                                    letterSpacing = 1.1.sp
+                                )
+                            }
+                        }
+
+                        PlayerStageStyle.VISUALIZER -> {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 4.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(18.dp)
+                            ) {
+                                // Compact floating glass album identity pill above wave stage
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(18.dp))
+                                        .background(colors.surfaceElevated.copy(alpha = 0.85f))
+                                        .prismalSpecularRim(cornerRadius = 18.dp, borderWidth = 1.dp)
+                                        .padding(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    AlbumArtImage(
+                                        albumId = track.albumId,
+                                        trackId = track.id,
+                                        trackUri = track.contentUri,
+                                        artworkUri = track.artworkUri,
+                                        filePath = track.filePath,
+                                        contentDescription = track.title,
+                                        cornerRadius = 10.dp,
+                                        modifier = Modifier.size(54.dp)
+                                    )
+                                    Column(modifier = Modifier.padding(end = 10.dp)) {
+                                        Text(
+                                            text = "音波 · LIVE WAVE STAGE",
+                                            color = colors.accent,
+                                            fontFamily = TakamuraMonoFont,
+                                            fontSize = 9.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            letterSpacing = 1.sp
+                                        )
+                                        Text(
+                                            text = track.album,
+                                            color = colors.textPrimary,
+                                            fontSize = 13.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = track.formatBadge,
+                                            color = colors.textMuted,
+                                            fontFamily = TakamuraMonoFont,
+                                            fontSize = 10.sp
+                                        )
+                                    }
+                                }
+
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(190.dp)
+                                        .clip(RoundedCornerShape(22.dp))
+                                        .background(colors.surface.copy(alpha = 0.72f))
+                                        .prismalSpecularRim(cornerRadius = 22.dp, borderWidth = 1.1.dp)
+                                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    LiveMirroredVisualizer(
+                                        isPlaying = playback.isPlaying,
+                                        primaryColor = colors.accent,
+                                        secondaryColor = colors.accentSecondary,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
+                            }
+                        }
+
+                        PlayerStageStyle.ARTWORK -> {
+                            CleanArtworkPagerStage(
+                                playback = playback,
+                                onJumpToIndex = { viewModel.jumpToQueueIndex(it) }
                             )
                         }
-                    } else {
-                        CleanArtworkPagerStage(
-                            playback = playback,
-                            onJumpToIndex = { viewModel.jumpToQueueIndex(it) }
-                        )
                     }
                 }
             }
@@ -560,21 +670,12 @@ private fun ControlDeckBlock(
                 onClick = { viewModel.skipPrevious() }
             )
 
-            Box(
-                modifier = Modifier
-                    .size(68.dp)
-                    .clip(CircleShape)
-                    .background(colors.primaryButton)
-                    .bouncingClickable(scaleDown = 0.92f) { viewModel.togglePlayPause() },
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = if (playback.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                    contentDescription = if (playback.isPlaying) "Pause" else "Play",
-                    tint = colors.onPrimaryButton,
-                    modifier = Modifier.size(34.dp)
-                )
-            }
+            AcousticPulsePlayButton(
+                isPlaying = playback.isPlaying,
+                onClick = { viewModel.togglePlayPause() },
+                size = 66.dp,
+                iconSize = 33.dp
+            )
 
             TransportBtn(
                 icon = Icons.Rounded.SkipNext,
@@ -663,15 +764,7 @@ private fun CleanArtworkPagerStage(
     )
 
     if (queue.size <= 1) {
-        AlbumArtImage(
-            albumId = currentTrack.albumId,
-            trackId = currentTrack.id,
-            trackUri = currentTrack.contentUri,
-            artworkUri = currentTrack.artworkUri,
-            filePath = currentTrack.filePath,
-            contentDescription = currentTrack.title,
-            heroQuality = true,
-            cornerRadius = 14.dp,
+        Box(
             modifier = Modifier
                 .fillMaxWidth(0.90f)
                 .aspectRatio(1f)
@@ -679,8 +772,22 @@ private fun CleanArtworkPagerStage(
                     scaleX = playScale
                     scaleY = playScale
                 }
-                .border(0.7.dp, colors.hairline, RoundedCornerShape(14.dp))
-        )
+                .clip(RoundedCornerShape(20.dp))
+                .prismalSpecularRim(cornerRadius = 20.dp, borderWidth = 1.3.dp)
+                .prismalTouchRipple(colors.accent.copy(alpha = 0.55f))
+        ) {
+            AlbumArtImage(
+                albumId = currentTrack.albumId,
+                trackId = currentTrack.id,
+                trackUri = currentTrack.contentUri,
+                artworkUri = currentTrack.artworkUri,
+                filePath = currentTrack.filePath,
+                contentDescription = currentTrack.title,
+                heroQuality = true,
+                cornerRadius = 20.dp,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
         return
     }
 
@@ -705,14 +812,15 @@ private fun CleanArtworkPagerStage(
 
     HorizontalPager(
         state = pagerState,
-        contentPadding = PaddingValues(horizontal = 4.dp),
-        pageSpacing = 16.dp,
+        contentPadding = PaddingValues(horizontal = 8.dp),
+        pageSpacing = 18.dp,
         modifier = Modifier.fillMaxWidth()
     ) { page ->
         val item = queue[page]
         val isActive = page == pagerState.currentPage
-        val pageOffset = abs((pagerState.currentPage - page) + pagerState.currentPageOffsetFraction).coerceIn(0f, 1f)
-        val targetScale = (if (isActive) playScale else 0.93f) * (1f - pageOffset * 0.04f)
+        val rawOffset = (pagerState.currentPage - page) + pagerState.currentPageOffsetFraction
+        val pageOffset = abs(rawOffset).coerceIn(0f, 1f)
+        val targetScale = (if (isActive) playScale else 0.92f) * (1f - pageOffset * 0.06f)
 
         Box(
             modifier = Modifier
@@ -722,7 +830,14 @@ private fun CleanArtworkPagerStage(
                     scaleX = targetScale
                     scaleY = targetScale
                     alpha = 1f - pageOffset * 0.35f
-                },
+                    if (!reducedMotion) {
+                        rotationY = (rawOffset * -14f).coerceIn(-20f, 20f)
+                        cameraDistance = 14f * density
+                    }
+                }
+                .clip(RoundedCornerShape(20.dp))
+                .prismalSpecularRim(cornerRadius = 20.dp, borderWidth = 1.3.dp)
+                .prismalTouchRipple(colors.accent.copy(alpha = 0.55f)),
             contentAlignment = Alignment.Center
         ) {
             AlbumArtImage(
@@ -733,10 +848,8 @@ private fun CleanArtworkPagerStage(
                 filePath = item.filePath,
                 contentDescription = item.title,
                 heroQuality = true,
-                cornerRadius = 14.dp,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .border(0.7.dp, colors.hairline, RoundedCornerShape(14.dp))
+                cornerRadius = 20.dp,
+                modifier = Modifier.fillMaxSize()
             )
         }
     }
@@ -769,10 +882,9 @@ private fun IsolatedScrubberBlock(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
+                RollingDigitText(
                     text = formatDuration(progress.positionMs),
                     color = colors.textMuted,
-                    fontFamily = TakamuraMonoFont,
                     fontSize = 11.5.sp
                 )
                 Box(
@@ -1111,7 +1223,7 @@ private fun UtilityChip(
 }
 
 @Composable
-private fun SoundStudioBottomSheet(
+fun SoundStudioBottomSheet(
     equalizer: EqualizerState,
     viewModel: TakamuraViewModel,
     onDismiss: () -> Unit

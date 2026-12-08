@@ -20,8 +20,9 @@ enum class RepeatModeUi {
 }
 
 enum class PlayerStageStyle(val label: String, val jpLabel: String, val subtitle: String) {
-    ARTWORK("Artwork", "盤面", "Large crisp album sleeve with swipe queue"),
-    VINYL("Turntable", "円盤", "Precision matte-black 33⅓ RPM spinning record")
+    ARTWORK("Sleeve", "盤面", "3D perspective album deck with swipe queue"),
+    VINYL("Turntable", "円盤", "Interactive finger-scratchable 33⅓ RPM vinyl"),
+    VISUALIZER("Waves", "音波", "Live 32-bar symmetrical kinetic soundwave")
 }
 
 enum class ThemePreset(
@@ -94,7 +95,9 @@ enum class ReverbPresetUi(val label: String) {
 data class PersistedPlaybackSession(
     val queueTrackIds: List<Long> = emptyList(),
     val currentIndex: Int = 0,
-    val positionMs: Long = 0L
+    val positionMs: Long = 0L,
+    val shuffleEnabled: Boolean = false,
+    val repeatMode: RepeatModeUi = RepeatModeUi.OFF
 )
 
 @Immutable

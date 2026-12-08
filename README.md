@@ -1,31 +1,56 @@
-# Takamura v4.1 — "SUMI" (墨) Japanese Minimalist Offline Hi-Fi Player
+# Takamura (高村) · v5.0.0 "HIBIKI · 響"
 
-**Takamura v4.1 (SUMI · UI/UX Pro Max Audited)** is an ultra-clean, Japanese minimalist offline music player built for **Android 17 (API 37.2)** and tuned for locked **120Hz AMOLED** fluidity on **Redmi Note 14S** (MediaTek Helio G99-Ultra + Mali-G57 MC2).
-
----
-
-## Highlights in `v4.1.0` ("SUMI · 墨")
-
-### 1. UI/UX Pro Max Audited Japanese Minimalist Design (*Kanso* 簡素 · *Ma* 間)
-- **3-Layer Design Token Architecture (`design-system/takamura/MASTER.md`):** Strict 4/8dp spacing rhythm (`TakamuraSpace`, `TakamuraRadius`, `TakamuraTouch`, `TakamuraIconSize`), zero hardcoded raw hexes in screens, and WCAG AA+ verified contrast (`#F9F9FB` primary 19.5:1, `#B6B6C0` secondary 9.3:1, `#8E8E98` muted 5.7:1).
-- **7 Authentic Japanese Colorways (Dark Sumi OLED + Light Washi Paper):** *Sumi & Shu (墨・朱)*, *Adaptive Obi (帯色)*, *Ai-iro (藍色)*, *Matcha (抹茶)*, *Sakura (桜色)*, *Kintsugi (金継)*, and **Washi Paper Light (和紙)** with automatic light/dark Android status & navigation bar icon switching.
-- **48dp Android Touch Targets, Bounded Ripples & Reduced Motion:** Every interactive icon button hits Android's `48dp` target minimum with bounded Material ripple state layers, `Role` accessibility semantics, `rememberSaveable` tab/filter persistence, and automatic Android Reduced Motion compliance (`Settings.Global.ANIMATOR_DURATION_SCALE`).
-- **Adaptive Landscape Hi-Fi DAC Now Playing:** Automatically switches into a two-column split layout (artwork on left, controls & scrubber on right) when rotated to landscape.
-- **Architectural Typography:** Bundled `Plus Jakarta Sans` paired with `JetBrains Mono` (tabular timestamps, track indices, lossless specs) and subtle Japanese vinyl Obi micro-labels (`音楽`, `楽曲`, `盤面`, `書庫`, `音響`).
-- **Uncluttered Chrome & Stage:** Edge-to-edge docked navigation bar + sleek docked Mini-Player (2.5dp top progress bar), oversized `90%`-width crisp artwork in Now Playing with Apple-Music play/pause spring scaling (`0.93f ↔ 1.0f`), solid high-contrast Play/Pause circle, and precision matte-black Vinyl mode.
-
-### 2. Deep Audio Engine, Persistence & Library Upgrades
-- **Cold-Start Queue & Position Restore:** Automatically persists your active queue, current track, and playback position in DataStore so reopening Takamura resumes right where you left off.
-- **Persistent Sound Studio DSP:** All EQ band curves (10 presets + 5-band interactive Bezier curve), Bass Boost, Loudness Gain, and hardware **`PresetReverb`** acoustic rooms persist across app restarts.
-- **ExoPlayer Skip Silence (`skipSilenceEnabled`):** Hardware-level silence skipping toggle for podcasts, live recordings, and long album outros.
-- **Smooth Analog Volume Fade:** Gentle `180ms` volume ramp on play/pause eliminating harsh digital clicks.
-- **Folder Filter & Blacklist Manager:** Hide unwanted folders (voice notes, call recordings, messaging audio) right from Library or Settings.
-- **Playlist Power-Tools:** Create & immediately add track, **Rename Playlist**, **Remove Track from Playlist**, and **Export `.m3u8`** directly to `Downloads/`.
-- **Audiophile Tools:** A–B Studio Loop with scrubber brackets, `±10s` precision skip buttons, **Synced Lyrics Calibration (`±0.25s` live offset)**, reorderable Queue (`moveMediaItem`), Audio Signal Inspector sheet, and Play History reset.
+Native offline Hi-Fi local music player for Android 13–17 (built specifically for 120Hz OLED displays such as Redmi Note 14S running Android 17 / API 37.2), completely redesigned from the ground up with Japanese architectural minimalism (*Ma* / *Sumi* / *Washi* / *Shoji*) and GPU-accelerated AGSL & Compose animations.
 
 ---
 
-## Tech Stack
-- **SDK & Toolchain:** `compileSdk = 37.2`, `targetSdk = 37`, `minSdk = 33`, Gradle `9.9.3`, AGP `9.5.3` (Built-in Kotlin `2.2.10`, JDK 21), KSP `2.2.10-2.0.2`.
-- **Libraries:** Jetpack Compose BOM `2026.12.00` (Material 3 `1.5.0`, Animation `1.13.1`), Media3 `1.11.1`, Room `2.8.5`, DataStore `1.2.1`.
-- **Packaging:** R8 minified & resource-shrunk, 16KB page-aligned (`zipalign -P 16 -f -v 4`), signed with APK Signature Scheme **v1 + v2 + v3**.
+## Architecture & Spatial Redesign (v5.0 "HIBIKI")
+
+Takamura v5.0 replaces the traditional 4-tab bottom bar with a floating liquid-glass spatial layout:
+
+- **Top Floating Chrome (`HibikiTopBar`)**:
+  - **Animated Shoji Menu Button**: Morphs smoothly between 3 architectural bars and a cross (`≡ ↔ ×`).
+  - **Liquid-Glass 3-Space Pill Switcher**: Sliding active lens with Prismal AGSL specular rim transitioning between **Stage (`舞台`)**, **Crate (`盤面`)**, and **Index (`目録`)**.
+  - **Morph-to-Search**: Expands the top bar inline into an instant live filter bar.
+- **Japanese Shoji Slide-Out Drawer (`ShojiNavigationDrawer`)**:
+  - Staggered spring navigation rows, direct Sound Studio EQ access, live Library Telemetry (`RollingDigitText` counters), instant 7-way Japanese Colorway orb switcher, and one-tap library rescan.
+- **Floating Now Playing Island (`HibikiFloatingIsland`)**:
+  - Detached bottom liquid-glass capsule with concentric corner radii (`26dp` outer / `18dp` inner), Prismal AGSL specular glass rim & fingertip touch-origin ripple, spinning mini vinyl disc, circular progress arc around Play/Pause, horizontal flick-to-skip, and continuous vertical drag-up expansion.
+
+---
+
+## Spaces & Features
+
+1. **Stage (`舞台`) — Main Page (`HomeScreen.kt`)**:
+   - **3D Perspective Spotlight Carousel**: Interactive `HorizontalPager` cover deck with real `rotationY`, `cameraDistance`, depth scale, and AGSL touch light-ripples.
+   - **Japanese *Tatami* Asymmetric Bento Grid**: Tall *"Tonight's Flow · 今夜の響"* tile with live embedded 32-bar animated soundwave + stacked *"Lossless Vault · 無損失"* and *"Loved Cuts · 喜愛"* tiles with rolling counters.
+   - **Smart Mix Capsules**, **Recently Spun Tape Strip**, and **Dual-Swipe Track Feed**.
+2. **Crate (`盤面`) — Visual Collections (`AlbumsScreen.kt`)**:
+   - Unified sliding sub-pill for **Albums**, **Artists**, and **Playlists**.
+   - **Shared-Element Album Fly-Out** into a **Parallax Collapsing Hero Album Detail**.
+   - **3-Column Artist Portrait Wall** and **2×2 Mosaic Playlists** with Rename, Delete, and `.m3u8` export.
+3. **Index (`目録`) — High-Speed Catalogue (`SongsScreen.kt`)**:
+   - Unified **Tracks / Folders** sliding toggle, Filter chips (`All` / `Loved` / `Lossless`), 6 sort orders, and Folder Blacklist hiding.
+   - **Fisheye Magnifying Alphabet Rail (`FisheyeAlphaRail`)**: macOS-Dock-inspired sine-wave magnifying A–Z scrubber with haptic feedback.
+   - **Dual Elastic Track Swipes**: Swipe Right = Queue Next (`次曲`), Swipe Left = Toggle Love (`喜愛`).
+4. **Hibiki Studio Now Playing (`NowPlayingSheet.kt`)**:
+   - **3 Live Visual Modes**:
+     - **Sleeve (`盤面`)**: 3D perspective album cover deck with swipeable queue.
+     - **Turntable (`円盤`)**: Finger-scratchable 33⅓ RPM vinyl platter with 48-tick radial spectrum halo (drag edge to scrub forward/back).
+     - **Waves (`音波`)**: Live 32-bar symmetrical kinetic soundwave equalizer.
+   - **Acoustic Pulse Play/Pause** with concentric sound rings & optical Play alignment, **Rolling Digit Timestamps**, **Harmonic Wave Scrubber** with **A–B Loop** & `±10s` skip, **Synced `.lrc` Lyrics** with `±0.25s` offset, **Reorderable Queue**, **Persistent 10-Preset Sound Studio EQ + Reverb**, **Audio Signal Inspector**, and **Landscape Hi-Fi DAC Split Mode**.
+5. **Core Audio & Performance Optimizations**:
+   - Restores & persists Shuffle and Repeat modes across app restarts.
+   - Eliminated rapid Play/Pause fade volume race condition with optimistic Frame-0 updates.
+   - `96px` fast palette extraction + automatic LRU disk-cache pruning (`>250` cached thumbnails).
+   - 7 Japanese themes (6 Dark Sumi OLED presets + Washi Paper Light) with automatic status/navigation bar contrast and full Reduced Motion accessibility support.
+
+---
+
+## Build & Toolchain
+
+- **Android Gradle Plugin**: 9.5.3 (Kotlin 2.2.10, JDK 21)
+- **SDK**: `compileSdk = 37.2`, `targetSdk = 37`, `minSdk = 33`
+- **UI**: Jetpack Compose BOM `2026.12.00`, Material 3, Custom Android 13–17 AGSL RuntimeShaders (`TakamuraMotion.kt`)
+- **Audio**: AndroidX Media3 ExoPlayer `1.11.1`, Room `2.8.5`, DataStore `1.2.1`
+- **CI/CD**: Automated R8 release build, 16KB page alignment (`zipalign -p 16384`), v1+v2+v3 APK signing, and GitHub Release publishing via `.github/workflows/build-apk.yml`.

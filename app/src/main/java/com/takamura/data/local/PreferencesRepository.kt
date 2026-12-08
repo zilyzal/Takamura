@@ -43,6 +43,8 @@ class PreferencesRepository(private val context: Context) {
         val LAST_QUEUE_IDS = stringPreferencesKey("last_queue_ids")
         val LAST_QUEUE_INDEX = intPreferencesKey("last_queue_index")
         val LAST_POSITION_MS = longPreferencesKey("last_position_ms")
+        val LAST_SHUFFLE = booleanPreferencesKey("last_shuffle")
+        val LAST_REPEAT = stringPreferencesKey("last_repeat")
 
         // Persisted DSP Studio keys
         val DSP_ENABLED = booleanPreferencesKey("dsp_enabled")
@@ -70,7 +72,7 @@ class PreferencesRepository(private val context: Context) {
             amoledBlack = p[Keys.AMOLED_BLACK] ?: true,
             themePreset = theme,
             fluidShaderEnabled = p[Keys.FLUID_SHADER] ?: true,
-            wavySeekbarEnabled = p[Keys.WAVY_SEEKBAR] ?: false,
+            wavySeekbarEnabled = p[Keys.WAVY_SEEKBAR] ?: true,
             defaultStageStyle = stage,
             pitchLockedSpeed = p[Keys.PITCH_LOCKED] ?: true,
             audioOffloadEnabled = p[Keys.AUDIO_OFFLOAD] ?: false,
@@ -90,19 +92,33 @@ class PreferencesRepository(private val context: Context) {
         } else {
             idsRaw.split(',').mapNotNull { it.toLongOrNull() }
         }
+        val rep = runCatching {
+            com.takamura.domain.model.RepeatModeUi.valueOf(p[Keys.LAST_REPEAT] ?: com.takamura.domain.model.RepeatModeUi.OFF.name)
+        }.getOrDefault(com.takamura.domain.model.RepeatModeUi.OFF)
+
         return PersistedPlaybackSession(
             queueTrackIds = ids,
             currentIndex = (p[Keys.LAST_QUEUE_INDEX] ?: 0).coerceAtLeast(0),
-            positionMs = (p[Keys.LAST_POSITION_MS] ?: 0L).coerceAtLeast(0L)
+            positionMs = (p[Keys.LAST_POSITION_MS] ?: 0L).coerceAtLeast(0L),
+            shuffleEnabled = p[Keys.LAST_SHUFFLE] ?: false,
+            repeatMode = rep
         )
     }
 
-    suspend fun savePlaybackSession(queueIds: List<Long>, index: Int, positionMs: Long) {
+    suspend fun savePlaybackSession(
+        queueIds: List<Long>,
+        index: Int,
+        positionMs: Long,
+        shuffleEnabled: Boolean = false,
+        repeatMode: com.takamura.domain.model.RepeatModeUi = com.takamura.domain.model.RepeatModeUi.OFF
+    ) {
         val trimmed = queueIds.take(400)
         context.takamuraPrefs.edit {
             it[Keys.LAST_QUEUE_IDS] = trimmed.joinToString(",")
             it[Keys.LAST_QUEUE_INDEX] = index.coerceAtLeast(0)
             it[Keys.LAST_POSITION_MS] = positionMs.coerceAtLeast(0L)
+            it[Keys.LAST_SHUFFLE] = shuffleEnabled
+            it[Keys.LAST_REPEAT] = repeatMode.name
         }
     }
 

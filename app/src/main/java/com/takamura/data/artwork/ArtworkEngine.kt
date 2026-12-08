@@ -119,6 +119,7 @@ class ArtworkEngine(private val context: Context) {
                             }
                             finalBitmap.compress(fmt, if (bucket == Bucket.HERO) 88 else 82, out)
                         }
+                        pruneDiskCacheIfOversized()
                     }
                     val img = finalBitmap.asImageBitmap()
                     memoryCache.put(key, img)
@@ -129,6 +130,14 @@ class ArtworkEngine(private val context: Context) {
                 }
             }
         }
+    }
+
+    private fun pruneDiskCacheIfOversized() {
+        val files = diskDir.listFiles() ?: return
+        if (files.size <= 250) return
+        files.sortedBy { it.lastModified() }
+            .take(files.size - 200)
+            .forEach { runCatching { it.delete() } }
     }
 
     suspend fun extractPalette(
@@ -147,7 +156,7 @@ class ArtworkEngine(private val context: Context) {
                 if (thumbFile.exists() && thumbFile.length() > 64L) {
                     runCatching { BitmapFactory.decodeFile(thumbFile.absolutePath) }.getOrNull()
                 } else {
-                    decodeBestBitmap(trackUri, albumArtUri, filePath, targetPx = 160)
+                    decodeBestBitmap(trackUri, albumArtUri, filePath, targetPx = 96)
                 }
             } ?: return@withContext ArtworkPalette()
 

@@ -292,10 +292,13 @@ fun AlbumArtImage(
         }
     }
 
+    val outlineColor = if (colors.isLight) Color.Black.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.10f)
+
     Box(
         modifier = modifier
             .clip(shape)
-            .background(colors.surfaceElevated),
+            .background(colors.surfaceElevated)
+            .border(width = 0.7.dp, color = outlineColor, shape = shape),
         contentAlignment = Alignment.Center
     ) {
         val currentBmp = bitmap
