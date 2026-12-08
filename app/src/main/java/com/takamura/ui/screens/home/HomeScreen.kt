@@ -164,31 +164,31 @@ fun HomeScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     SumiCard(
                         modifier = Modifier
-                            .size(40.dp)
+                            .size(48.dp)
                             .bouncingClickable(onClick = onOpenSearch),
                         shape = CircleShape
                     ) {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = Icons.Rounded.Search,
-                                contentDescription = "Search",
+                                contentDescription = "Search library",
                                 tint = colors.textPrimary,
-                                modifier = Modifier.size(19.dp)
+                                modifier = Modifier.size(21.dp)
                             )
                         }
                     }
                     SumiCard(
                         modifier = Modifier
-                            .size(40.dp)
+                            .size(48.dp)
                             .bouncingClickable(onClick = onOpenSettings),
                         shape = CircleShape
                     ) {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = Icons.Rounded.Settings,
-                                contentDescription = "Settings",
+                                contentDescription = "Open settings",
                                 tint = colors.textPrimary,
-                                modifier = Modifier.size(19.dp)
+                                modifier = Modifier.size(21.dp)
                             )
                         }
                     }
@@ -201,7 +201,7 @@ fun HomeScreen(
                 SumiCard(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 18.dp),
+                        .padding(horizontal = 16.dp),
                     shape = RoundedCornerShape(14.dp)
                 ) {
                     Column(
@@ -217,7 +217,7 @@ fun HomeScreen(
                         Text(
                             text = "Add FLAC, WAV, MP3, OPUS, or M4A audio files to storage, or check Folder Filters in Settings.",
                             color = colors.textSecondary,
-                            fontSize = 13.sp
+                            fontSize = 13.5.sp
                         )
                     }
                 }
@@ -225,20 +225,20 @@ fun HomeScreen(
             return@LazyColumn
         }
 
-        // 2. Crisp 2-Button Quick Play / Shuffle Action Bar
+        // 2. Crisp 2-Button Quick Play / Shuffle Action Bar (48dp height)
         item(key = "quick_actions") {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 18.dp),
+                    .padding(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .height(44.dp)
-                        .clip(RoundedCornerShape(11.dp))
-                        .background(colors.textPrimary)
+                        .height(48.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(colors.primaryButton)
                         .bouncingClickable {
                             val list = library.recentlyPlayed.ifEmpty { library.allTracks }
                             onPlayTrackList(list, 0, false)
@@ -246,11 +246,11 @@ fun HomeScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Icon(Icons.Rounded.PlayArrow, null, tint = Color(0xFF08080A), modifier = Modifier.size(19.dp))
+                        Icon(Icons.Rounded.PlayArrow, null, tint = colors.onPrimaryButton, modifier = Modifier.size(20.dp))
                         Text(
                             text = if (library.recentlyPlayed.isNotEmpty()) "Resume Recent" else "Play Library",
-                            color = Color(0xFF08080A),
-                            fontSize = 13.5.sp,
+                            color = colors.onPrimaryButton,
+                            fontSize = 14.sp,
                             fontWeight = FontWeight.Bold
                         )
                     }
@@ -259,9 +259,9 @@ fun HomeScreen(
                 SumiCard(
                     modifier = Modifier
                         .weight(1f)
-                        .height(44.dp)
+                        .height(48.dp)
                         .bouncingClickable(onClick = onShuffleAll),
-                    shape = RoundedCornerShape(11.dp),
+                    shape = RoundedCornerShape(12.dp),
                     elevated = true
                 ) {
                     Row(
@@ -269,9 +269,9 @@ fun HomeScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center
                     ) {
-                        Icon(Icons.Rounded.Shuffle, null, tint = colors.accent, modifier = Modifier.size(17.dp))
-                        Spacer(Modifier.width(7.dp))
-                        Text("Shuffle All", color = colors.textPrimary, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                        Icon(Icons.Rounded.Shuffle, null, tint = colors.accent, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Shuffle All", color = colors.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }

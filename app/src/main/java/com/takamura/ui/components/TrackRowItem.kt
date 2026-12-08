@@ -247,31 +247,28 @@ fun TrackRowItem(
                 HeartBurstButton(
                     isFavorite = track.isFavorite,
                     onClick = onToggleFavorite,
-                    iconSize = 17.dp
+                    iconSize = 18.dp
                 )
 
                 Box(
                     modifier = Modifier
-                        .size(32.dp)
+                        .size(44.dp)
                         .clip(CircleShape)
-                        .clickable {
-                            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                            onMoreClick()
-                        },
+                        .bouncingClickable(scaleDown = 0.90f, onClick = onMoreClick),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.MoreVert,
-                        contentDescription = "Options",
+                        contentDescription = "Track options",
                         tint = colors.textMuted,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(19.dp)
                     )
                 }
             }
         }
 
         if (showDivider) {
-            HairlineDivider(modifier = Modifier.padding(start = if (showArtwork) 79.dp else 46.dp, end = 18.dp))
+            HairlineDivider(modifier = Modifier.padding(start = if (showArtwork) 76.dp else 44.dp, end = 16.dp))
         }
     }
 }

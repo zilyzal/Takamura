@@ -50,6 +50,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -79,6 +80,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -87,8 +89,11 @@ import androidx.compose.ui.unit.sp
 import com.takamura.data.artwork.ArtworkEngine
 import com.takamura.domain.model.formatDuration
 import com.takamura.ui.theme.LocalArtworkEngine
+import com.takamura.ui.theme.LocalReducedMotion
 import com.takamura.ui.theme.LocalTakamuraColors
 import com.takamura.ui.theme.TakamuraMonoFont
+import com.takamura.ui.theme.TakamuraRadius
+import com.takamura.ui.theme.TakamuraTouch
 import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.atan2
@@ -96,7 +101,6 @@ import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-// Ultra-clean 10-bit band-free Sumi top radial glow AGSL shader (zero banding, zero muddiness)
 private const val SUMI_RADIAL_AURA_AGSL = """
     uniform float2 uRes;
     uniform float4 uBase;
@@ -108,7 +112,7 @@ private const val SUMI_RADIAL_AURA_AGSL = """
         float aspect = uRes.x / max(uRes.y, 1.0);
         float2 p = float2((uv.x - 0.5) * aspect, (uv.y - 0.14) * 1.15);
         float radial = smoothstep(0.92, 0.0, length(p)) * uIntensity;
-        float4 col = mix(uBase, uGlow, clamp(radial, 0.0, 0.42));
+        float4 col = mix(uBase, uGlow, clamp(radial, 0.0, 0.40));
         float ign = fract(52.9829189 * fract(dot(fragCoord, float2(0.06711056, 0.00583715)))) - 0.5;
         col.rgb = clamp(col.rgb + ign * (1.0 / 255.0), 0.0, 1.0);
         return half4(col.rgb, 1.0);
@@ -116,19 +120,24 @@ private const val SUMI_RADIAL_AURA_AGSL = """
 """
 
 /**
- * Tactile spring-press clickable modifier (pure GPU graphicsLayer, subtle Japanese precision feel).
+ * UI/UX Pro Max Tactile Clickable:
+ * - Immediate bounded Material ripple state-layer feedback (<100ms)
+ * - Subtle GPU-only press scale (zero layout shift; automatically honors system Reduced Motion)
+ * - Semantic accessibility Role support
  */
 fun Modifier.bouncingClickable(
-    scaleDown: Float = 0.95f,
+    scaleDown: Float = 0.97f,
     haptic: Boolean = true,
     enabled: Boolean = true,
+    role: Role = Role.Button,
     onClick: () -> Unit
 ): Modifier = composed {
     val view = LocalView.current
+    val reducedMotion = LocalReducedMotion.current
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (pressed && enabled) scaleDown else 1f,
+        targetValue = if (pressed && enabled && !reducedMotion) scaleDown else 1f,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioNoBouncy,
             stiffness = Spring.StiffnessMedium
@@ -142,23 +151,20 @@ fun Modifier.bouncingClickable(
         }
         .clickable(
             interactionSource = interactionSource,
-            indication = null,
-            enabled = enabled
+            indication = ripple(bounded = true),
+            enabled = enabled,
+            role = role
         ) {
             if (haptic) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
             onClick()
         }
 }
 
-/**
- * Clean Sumi Ink Canvas with an optional ultra-subtle, band-free top radial color wash.
- * Never blotchy, never muddy, always crisp on 120Hz AMOLED.
- */
 @Composable
 fun SumiCanvasBackdrop(
     glowColor: Color,
     enabled: Boolean,
-    intensity: Float = 0.30f,
+    intensity: Float = 0.28f,
     modifier: Modifier = Modifier
 ) {
     val colors = LocalTakamuraColors.current
@@ -167,6 +173,7 @@ fun SumiCanvasBackdrop(
         return
     }
 
+    val effectiveIntensity = if (colors.isLight) intensity * 0.45f else intensity
     val shader = remember { RuntimeShader(SUMI_RADIAL_AURA_AGSL) }
     Box(
         modifier = modifier
@@ -177,33 +184,30 @@ fun SumiCanvasBackdrop(
                     shader.setFloatUniform("uRes", size.width, size.height)
                     shader.setFloatUniform("uBase", colors.background.red, colors.background.green, colors.background.blue, 1f)
                     shader.setFloatUniform("uGlow", glowColor.red, glowColor.green, glowColor.blue, 1f)
-                    shader.setFloatUniform("uIntensity", intensity)
+                    shader.setFloatUniform("uIntensity", effectiveIntensity)
                     drawRect(brush = brush)
                 }
             }
     )
 }
 
-/**
- * Clean Japanese Architectural Card — crisp flat ink surface with 0.5dp razor hairline.
- */
 @Composable
 fun SumiCard(
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(14.dp),
+    shape: Shape = RoundedCornerShape(TakamuraRadius.md),
     elevated: Boolean = false,
     accentBorder: Boolean = false,
     content: @Composable BoxScope.() -> Unit
 ) {
     val colors = LocalTakamuraColors.current
     val fill = if (elevated) colors.surfaceElevated else colors.surface
-    val borderColor = if (accentBorder) colors.accent.copy(alpha = 0.55f) else colors.hairline
+    val borderColor = if (accentBorder) colors.accent.copy(alpha = 0.65f) else colors.hairline
 
     Box(
         modifier = modifier
             .clip(shape)
             .background(fill)
-            .border(width = 0.6.dp, color = borderColor, shape = shape),
+            .border(width = 0.7.dp, color = borderColor, shape = shape),
         content = content
     )
 }
@@ -212,14 +216,11 @@ fun SumiCard(
 fun HairlineDivider(modifier: Modifier = Modifier) {
     HorizontalDivider(
         modifier = modifier,
-        thickness = 0.5.dp,
+        thickness = 0.6.dp,
         color = LocalTakamuraColors.current.hairline
     )
 }
 
-/**
- * Crisp Japanese Minimalist Sleeve Placeholder for tracks without embedded artwork.
- */
 @Composable
 fun MinimalistSleevePlaceholder(
     labelText: String,
@@ -228,23 +229,19 @@ fun MinimalistSleevePlaceholder(
     val colors = LocalTakamuraColors.current
     Box(
         modifier = modifier
-            .background(Color(0xFF141418))
-            .border(0.5.dp, Color(0x14FFFFFF)),
+            .background(colors.surfaceElevated)
+            .border(0.6.dp, colors.hairline),
         contentAlignment = Alignment.Center
     ) {
         Icon(
             imageVector = Icons.Rounded.MusicNote,
             contentDescription = labelText,
-            tint = colors.textMuted.copy(alpha = 0.65f),
+            tint = colors.textMuted,
             modifier = Modifier.size(22.dp)
         )
     }
 }
 
-/**
- * Fast, zero-flicker Album Artwork backed by [ArtworkEngine].
- * Uses crisp architectural corner radii (10-14dp) like real printed Japanese record jackets.
- */
 @Composable
 fun AlbumArtImage(
     albumId: Long,
@@ -254,10 +251,11 @@ fun AlbumArtImage(
     filePath: String = "",
     contentDescription: String,
     heroQuality: Boolean = false,
-    cornerRadius: Dp = 10.dp,
+    cornerRadius: Dp = TakamuraRadius.sm,
     shape: Shape = RoundedCornerShape(cornerRadius),
     modifier: Modifier = Modifier
 ) {
+    val colors = LocalTakamuraColors.current
     val engine = LocalArtworkEngine.current
     val bucket = if (heroQuality) ArtworkEngine.Bucket.HERO else ArtworkEngine.Bucket.THUMB
     val identityId = if (albumId > 0L) albumId else trackId
@@ -297,7 +295,7 @@ fun AlbumArtImage(
     Box(
         modifier = modifier
             .clip(shape)
-            .background(Color(0xFF141418)),
+            .background(colors.surfaceElevated),
         contentAlignment = Alignment.Center
     ) {
         val currentBmp = bitmap
@@ -317,9 +315,6 @@ fun AlbumArtImage(
     }
 }
 
-/**
- * Precision Japanese Minimalist Spinning Vinyl Disc (clean matte-black grooves + crisp label, zero clutter).
- */
 @Composable
 fun MinimalVinylDisc(
     albumId: Long,
@@ -332,10 +327,11 @@ fun MinimalVinylDisc(
     modifier: Modifier = Modifier
 ) {
     val colors = LocalTakamuraColors.current
+    val reducedMotion = LocalReducedMotion.current
     var angleDeg by remember { mutableFloatStateOf(0f) }
 
-    LaunchedEffect(isPlaying) {
-        if (!isPlaying) return@LaunchedEffect
+    LaunchedEffect(isPlaying, reducedMotion) {
+        if (!isPlaying || reducedMotion) return@LaunchedEffect
         var lastNs = 0L
         while (true) {
             withInfiniteAnimationFrameNanos { frameNs ->
@@ -355,7 +351,7 @@ fun MinimalVinylDisc(
         Canvas(modifier = Modifier.fillMaxSize()) {
             val r = size.minDimension / 2f
             val c = center
-            drawCircle(color = Color(0xFF0E0E11), radius = r, center = c)
+            drawCircle(color = Color(0xFF101014), radius = r, center = c)
 
             val grooveCount = 16
             for (i in 1..grooveCount) {
@@ -385,7 +381,7 @@ fun MinimalVinylDisc(
             )
 
             drawCircle(
-                color = Color.White.copy(alpha = 0.16f),
+                color = Color.White.copy(alpha = 0.18f),
                 radius = r - 0.8.dp.toPx(),
                 center = c,
                 style = Stroke(width = 0.8.dp.toPx())
@@ -403,18 +399,18 @@ fun MinimalVinylDisc(
             shape = CircleShape,
             modifier = Modifier
                 .fillMaxSize(0.46f)
-                .border(1.dp, Color.White.copy(alpha = 0.22f), CircleShape)
+                .border(1.dp, Color.White.copy(alpha = 0.24f), CircleShape)
         )
 
         Canvas(modifier = Modifier.size(14.dp)) {
-            drawCircle(color = Color(0xFF08080A), radius = size.minDimension / 2f)
+            drawCircle(color = Color(0xFF0A0A0D), radius = size.minDimension / 2f)
             drawCircle(color = colors.accent, radius = size.minDimension * 0.24f)
         }
     }
 }
 
 /**
- * Tactile Heart Button with crisp micro-burst animation on favorite.
+ * Full 48dp Android touch-target Heart Button honoring Reduced Motion.
  */
 @Composable
 fun HeartBurstButton(
@@ -424,6 +420,7 @@ fun HeartBurstButton(
     modifier: Modifier = Modifier
 ) {
     val colors = LocalTakamuraColors.current
+    val reducedMotion = LocalReducedMotion.current
     val view = LocalView.current
     val scope = rememberCoroutineScope()
     val burstProgress = remember { Animatable(0f) }
@@ -436,23 +433,27 @@ fun HeartBurstButton(
 
     Box(
         modifier = modifier
-            .size(iconSize + 16.dp)
+            .size(TakamuraTouch.min)
+            .clip(CircleShape)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
-                indication = null
+                indication = ripple(bounded = true),
+                role = Role.Button
             ) {
                 view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                 val becomingFav = !isFavorite
                 onClick()
-                scope.launch {
-                    popScale.snapTo(if (becomingFav) 0.78f else 0.88f)
-                    popScale.animateTo(1f, spring(dampingRatio = Spring.DampingRatioMediumBouncy))
-                }
-                if (becomingFav) {
+                if (!reducedMotion) {
                     scope.launch {
-                        burstProgress.snapTo(0f)
-                        burstProgress.animateTo(1f, tween(360, easing = FastOutSlowInEasing))
-                        burstProgress.snapTo(0f)
+                        popScale.snapTo(if (becomingFav) 0.80f else 0.90f)
+                        popScale.animateTo(1f, spring(dampingRatio = Spring.DampingRatioMediumBouncy))
+                    }
+                    if (becomingFav) {
+                        scope.launch {
+                            burstProgress.snapTo(0f)
+                            burstProgress.animateTo(1f, tween(340, easing = FastOutSlowInEasing))
+                            burstProgress.snapTo(0f)
+                        }
                     }
                 }
             },
@@ -462,13 +463,13 @@ fun HeartBurstButton(
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val p = burstProgress.value
                 val alpha = (1f - p).coerceIn(0f, 1f)
-                val maxR = size.minDimension * 0.52f
+                val maxR = size.minDimension * 0.44f
                 for (i in 0 until 6) {
                     val angle = (i * 60f) * (PI / 180.0)
                     val dist = maxR * (0.35f + p * 0.65f)
                     drawCircle(
                         color = colors.shuRed.copy(alpha = alpha),
-                        radius = (2.4.dp.toPx() * (1f - p * 0.6f)).coerceAtLeast(0.6f),
+                        radius = (2.2.dp.toPx() * (1f - p * 0.6f)).coerceAtLeast(0.6f),
                         center = Offset(
                             center.x + (cos(angle) * dist).toFloat(),
                             center.y + (sin(angle) * dist).toFloat()
@@ -479,7 +480,7 @@ fun HeartBurstButton(
         }
         Icon(
             imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-            contentDescription = if (isFavorite) "Remove favorite" else "Favorite",
+            contentDescription = if (isFavorite) "Remove from loved" else "Add to loved",
             tint = tint,
             modifier = Modifier
                 .size(iconSize)
@@ -491,9 +492,6 @@ fun HeartBurstButton(
     }
 }
 
-/**
- * Clean Precision Scrubber with optional subtle harmonic wave, A-B loop brackets, and mono tooltip.
- */
 @Composable
 fun PrecisionWaveScrubber(
     positionMs: Long,
@@ -506,6 +504,7 @@ fun PrecisionWaveScrubber(
     modifier: Modifier = Modifier
 ) {
     val colors = LocalTakamuraColors.current
+    val reducedMotion = LocalReducedMotion.current
     val view = LocalView.current
     val density = LocalDensity.current
 
@@ -517,14 +516,15 @@ fun PrecisionWaveScrubber(
     val safeDur = durationMs.coerceAtLeast(1L)
     val liveFraction = (positionMs.toFloat() / safeDur.toFloat()).coerceIn(0f, 1f)
     val displayFraction = if (isScrubbing) scrubFraction else liveFraction
+    val allowWave = wavyEnabled && !reducedMotion
 
     val waveAmp by animateFloatAsState(
-        targetValue = if (wavyEnabled && isPlaying && !isScrubbing) 1f else 0f,
+        targetValue = if (allowWave && isPlaying && !isScrubbing) 1f else 0f,
         animationSpec = spring(stiffness = Spring.StiffnessLow),
         label = "waveAmp"
     )
 
-    val phase = if (wavyEnabled && isPlaying) {
+    val phase = if (allowWave && isPlaying) {
         val inf = rememberInfiniteTransition(label = "wavePhase")
         val p by inf.animateFloat(
             initialValue = 0f,
@@ -541,7 +541,7 @@ fun PrecisionWaveScrubber(
     }
 
     val thumbRadiusDp by animateDpAsState(
-        targetValue = if (isScrubbing) 7.5.dp else 4.5.dp,
+        targetValue = if (isScrubbing) 8.dp else 5.dp,
         animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium),
         label = "thumbRadius"
     )
@@ -551,7 +551,7 @@ fun PrecisionWaveScrubber(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(44.dp)
+            .height(TakamuraTouch.min)
             .pointerInput(durationMs) {
                 detectTapGestures { offset ->
                     val frac = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
@@ -591,15 +591,15 @@ fun PrecisionWaveScrubber(
                 .coerceIn(0, (trackWidthPx - with(density) { 54.dp.toPx() }).roundToInt().coerceAtLeast(0))
             Box(
                 modifier = Modifier
-                    .offset { IntOffset(bubbleOffsetX, -with(density) { 8.dp.roundToPx() }) }
+                    .offset { IntOffset(bubbleOffsetX, -with(density) { 6.dp.roundToPx() }) }
                     .clip(RoundedCornerShape(6.dp))
-                    .background(colors.textPrimary)
+                    .background(colors.primaryButton)
                     .padding(horizontal = 8.dp, vertical = 2.5.dp)
             ) {
                 Text(
                     text = formatDuration(previewMs),
-                    color = Color(0xFF08080A),
-                    fontSize = 10.5.sp,
+                    color = colors.onPrimaryButton,
+                    fontSize = 11.sp,
                     fontFamily = TakamuraMonoFont,
                     fontWeight = FontWeight.Bold
                 )
@@ -609,24 +609,23 @@ fun PrecisionWaveScrubber(
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(28.dp)
+                .height(32.dp)
                 .align(Alignment.BottomCenter)
         ) {
             trackWidthPx = size.width.coerceAtLeast(1f)
             val cy = size.height / 2f
-            val pad = 5.dp.toPx()
+            val pad = 6.dp.toPx()
             val usableW = (size.width - pad * 2f).coerceAtLeast(1f)
             val activeX = pad + usableW * displayFraction
 
             drawLine(
-                color = Color.White.copy(alpha = 0.16f),
+                color = colors.trackRail,
                 start = Offset(pad, cy),
                 end = Offset(size.width - pad, cy),
-                strokeWidth = 2.6.dp.toPx(),
+                strokeWidth = 3.dp.toPx(),
                 cap = StrokeCap.Round
             )
 
-            // A-B Loop highlight
             if (loopPointAMs != null) {
                 val fracA = (loopPointAMs.toFloat() / safeDur.toFloat()).coerceIn(0f, 1f)
                 val xA = pad + usableW * fracA
@@ -644,7 +643,7 @@ fun PrecisionWaveScrubber(
                         color = colors.emerald,
                         start = Offset(xB, cy - 7.dp.toPx()),
                         end = Offset(xB, cy + 7.dp.toPx()),
-                        strokeWidth = 1.8.dp.toPx(),
+                        strokeWidth = 2.dp.toPx(),
                         cap = StrokeCap.Round
                     )
                 }
@@ -652,7 +651,7 @@ fun PrecisionWaveScrubber(
                     color = colors.emerald,
                     start = Offset(xA, cy - 7.dp.toPx()),
                     end = Offset(xA, cy + 7.dp.toPx()),
-                    strokeWidth = 1.8.dp.toPx(),
+                    strokeWidth = 2.dp.toPx(),
                     cap = StrokeCap.Round
                 )
             }
@@ -676,14 +675,14 @@ fun PrecisionWaveScrubber(
                     drawPath(
                         path = wavePath,
                         color = colors.accent,
-                        style = Stroke(width = 2.8.dp.toPx(), cap = StrokeCap.Round)
+                        style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
                     )
                 } else {
                     drawLine(
                         color = colors.accent,
                         start = Offset(pad, cy),
                         end = Offset(activeX, cy),
-                        strokeWidth = 2.8.dp.toPx(),
+                        strokeWidth = 3.dp.toPx(),
                         cap = StrokeCap.Round
                     )
                 }
@@ -698,16 +697,15 @@ fun PrecisionWaveScrubber(
     }
 }
 
-/**
- * Clean 3-bar active playing indicator for track rows.
- */
 @Composable
 fun AnimatedSpectrumBars(
     isPlaying: Boolean,
     color: Color = LocalTakamuraColors.current.accent,
     modifier: Modifier = Modifier
 ) {
-    val t = if (isPlaying) {
+    val reducedMotion = LocalReducedMotion.current
+    val activeAnim = isPlaying && !reducedMotion
+    val t = if (activeAnim) {
         val inf = rememberInfiniteTransition(label = "specBars")
         val v by inf.animateFloat(
             initialValue = 0f,
@@ -730,10 +728,10 @@ fun AnimatedSpectrumBars(
         val phases = floatArrayOf(0f, 1.9f, 3.6f)
 
         for (i in 0 until barCount) {
-            val hFrac = if (isPlaying) {
+            val hFrac = if (activeAnim) {
                 0.28f + 0.68f * ((sin(t + phases[i]) + 1f) * 0.5f)
             } else {
-                if (i == 1) 0.45f else 0.25f
+                if (i == 1) 0.62f else 0.34f
             }
             val bh = size.height * hFrac
             drawRoundRect(
@@ -767,29 +765,39 @@ fun TakamuraSwitch(
 
     Box(
         modifier = modifier
-            .width(46.dp)
-            .height(26.dp)
-            .clip(CircleShape)
-            .background(trackColor)
-            .border(
-                width = 0.6.dp,
-                color = if (checked) colors.accent else colors.hairline,
-                shape = CircleShape
-            )
-            .clickable {
+            .height(TakamuraTouch.compact)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                role = Role.Switch
+            ) {
                 view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                 onCheckedChange(!checked)
-            }
-            .padding(2.dp),
-        contentAlignment = Alignment.CenterStart
+            },
+        contentAlignment = Alignment.Center
     ) {
         Box(
             modifier = Modifier
-                .offset(x = thumbOffset)
-                .size(20.dp)
+                .width(46.dp)
+                .height(26.dp)
                 .clip(CircleShape)
-                .background(if (checked) colors.onAccent else colors.textPrimary)
-        )
+                .background(trackColor)
+                .border(
+                    width = 0.7.dp,
+                    color = if (checked) colors.accent else colors.hairline,
+                    shape = CircleShape
+                )
+                .padding(2.dp),
+            contentAlignment = Alignment.CenterStart
+        ) {
+            Box(
+                modifier = Modifier
+                    .offset(x = thumbOffset)
+                    .size(20.dp)
+                    .clip(CircleShape)
+                    .background(if (checked) colors.onAccent else colors.textPrimary)
+            )
+        }
     }
 }
 
@@ -808,7 +816,7 @@ fun StudioRotaryKnob(
 
     Box(
         modifier = modifier
-            .size(108.dp)
+            .size(112.dp)
             .pointerInput(Unit) {
                 detectDragGestures { change, _ ->
                     change.consume()
@@ -841,7 +849,7 @@ fun StudioRotaryKnob(
             val topLeft = Offset(pad, pad)
 
             drawArc(
-                color = Color.White.copy(alpha = 0.12f),
+                color = colors.trackRail,
                 startAngle = 135f,
                 sweepAngle = 270f,
                 useCenter = false,
@@ -875,7 +883,7 @@ fun StudioRotaryKnob(
                 text = label,
                 color = colors.textMuted,
                 fontFamily = TakamuraMonoFont,
-                fontSize = 9.5.sp
+                fontSize = 10.sp
             )
         }
     }
@@ -894,15 +902,15 @@ fun TakamuraBottomSheet(
         sheetState = sheetState,
         containerColor = colors.sheetBackground,
         contentColor = colors.textPrimary,
-        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+        shape = RoundedCornerShape(topStart = TakamuraRadius.sheet, topEnd = TakamuraRadius.sheet),
         dragHandle = {
             Box(
                 modifier = Modifier
-                    .padding(top = 12.dp, bottom = 6.dp)
+                    .padding(top = 12.dp, bottom = 8.dp)
                     .width(36.dp)
-                    .height(3.5.dp)
+                    .height(4.dp)
                     .clip(RoundedCornerShape(2.dp))
-                    .background(Color.White.copy(alpha = 0.22f))
+                    .background(colors.trackRail)
             )
         },
         content = content

@@ -104,7 +104,7 @@ fun LibraryScreen(
     val colors = LocalTakamuraColors.current
     val view = LocalView.current
 
-    var selectedSegment by remember { mutableIntStateOf(0) } // 0 Playlists, 1 Artists, 2 Folders, 3 Loved
+    var selectedSegment by androidx.compose.runtime.saveable.rememberSaveable { mutableIntStateOf(0) } // 0 Playlists, 1 Artists, 2 Folders, 3 Loved
     var activeDetail by remember { mutableStateOf<LibraryDetail?>(null) }
     var showCreateSheet by remember { mutableStateOf(false) }
     var renameTarget by remember { mutableStateOf<Playlist?>(null) }
@@ -163,22 +163,22 @@ fun LibraryScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 18.dp, vertical = 10.dp),
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     SumiCard(
                         modifier = Modifier
-                            .size(40.dp)
+                            .size(48.dp)
                             .bouncingClickable { activeDetail = null },
                         shape = CircleShape
                     ) {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = colors.textPrimary, modifier = Modifier.size(19.dp))
+                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back to library", tint = colors.textPrimary, modifier = Modifier.size(21.dp))
                         }
                     }
                     Spacer(Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(tag, color = colors.textMuted, fontFamily = TakamuraMonoFont, fontSize = 9.5.sp, letterSpacing = 1.sp)
+                        Text(tag, color = colors.textMuted, fontFamily = TakamuraMonoFont, fontSize = 10.sp, letterSpacing = 1.sp)
                         Text(
                             text = title,
                             color = colors.textPrimary,
@@ -187,14 +187,14 @@ fun LibraryScreen(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        Text(subtitle, color = colors.textSecondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(subtitle, color = colors.textSecondary, fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
 
                     if (playlistObj != null) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             SumiCard(
                                 modifier = Modifier
-                                    .size(36.dp)
+                                    .size(44.dp)
                                     .bouncingClickable {
                                         textFieldValue = playlistObj.name
                                         renameTarget = playlistObj
@@ -202,18 +202,18 @@ fun LibraryScreen(
                                 shape = CircleShape
                             ) {
                                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                    Icon(Icons.Rounded.Edit, "Rename", tint = colors.textSecondary, modifier = Modifier.size(16.dp))
+                                    Icon(Icons.Rounded.Edit, "Rename playlist", tint = colors.textSecondary, modifier = Modifier.size(18.dp))
                                 }
                             }
                             if (detailTracks.isNotEmpty()) {
                                 SumiCard(
                                     modifier = Modifier
-                                        .size(36.dp)
+                                        .size(44.dp)
                                         .bouncingClickable { onExportPlaylistM3u(playlistObj.name, detailTracks) },
                                     shape = CircleShape
                                 ) {
                                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                        Icon(Icons.Rounded.Download, "Export M3U", tint = colors.textSecondary, modifier = Modifier.size(17.dp))
+                                        Icon(Icons.Rounded.Download, "Export M3U8", tint = colors.textSecondary, modifier = Modifier.size(19.dp))
                                     }
                                 }
                             }
@@ -225,30 +225,30 @@ fun LibraryScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 18.dp, vertical = 6.dp),
+                            .padding(horizontal = 16.dp, vertical = 6.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .height(42.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(colors.textPrimary)
+                                .height(48.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(colors.primaryButton)
                                 .bouncingClickable { onPlayTracks(detailTracks, 0, false) },
                             contentAlignment = Alignment.Center
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                Icon(Icons.Rounded.PlayArrow, null, tint = Color(0xFF08080A), modifier = Modifier.size(18.dp))
-                                Text("Play All", color = Color(0xFF08080A), fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Icon(Icons.Rounded.PlayArrow, null, tint = colors.onPrimaryButton, modifier = Modifier.size(20.dp))
+                                Text("Play All", color = colors.onPrimaryButton, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                             }
                         }
 
                         SumiCard(
                             modifier = Modifier
                                 .weight(1f)
-                                .height(42.dp)
+                                .height(48.dp)
                                 .bouncingClickable { onPlayTracks(detailTracks, 0, true) },
-                            shape = RoundedCornerShape(10.dp),
+                            shape = RoundedCornerShape(12.dp),
                             elevated = true
                         ) {
                             Row(
@@ -256,9 +256,9 @@ fun LibraryScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.Center
                             ) {
-                                Icon(Icons.Rounded.Shuffle, null, tint = colors.accent, modifier = Modifier.size(16.dp))
+                                Icon(Icons.Rounded.Shuffle, null, tint = colors.accent, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text("Shuffle", color = colors.textPrimary, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                                Text("Shuffle", color = colors.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                             }
                         }
                     }

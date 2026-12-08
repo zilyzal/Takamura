@@ -88,7 +88,7 @@ fun SongsScreen(
     val scope = rememberCoroutineScope()
     val view = LocalView.current
 
-    var quickFilter by remember { mutableIntStateOf(0) } // 0 All, 1 Lossless, 2 Loved, 3 Most Played
+    var quickFilter by androidx.compose.runtime.saveable.rememberSaveable { mutableIntStateOf(0) } // 0 All, 1 Lossless, 2 Loved, 3 Most Played
 
     val tracks = remember(library.filteredTracks, quickFilter) {
         when (quickFilter) {
@@ -118,7 +118,7 @@ fun SongsScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 10.dp),
+                .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 10.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.Bottom
         ) {
@@ -146,31 +146,31 @@ fun SongsScreen(
             )
         }
 
-        // Crisp Search Bar + Shuffle
+        // Crisp 48dp Search Bar + Shuffle
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 2.dp),
+                .padding(horizontal = 16.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             SumiCard(
                 modifier = Modifier
                     .weight(1f)
-                    .height(42.dp),
-                shape = RoundedCornerShape(10.dp)
+                    .height(48.dp),
+                shape = RoundedCornerShape(12.dp)
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(horizontal = 12.dp),
+                        .padding(start = 14.dp, end = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Rounded.Search, "Search", tint = colors.textMuted, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(9.dp))
+                    Icon(Icons.Rounded.Search, null, tint = colors.textMuted, modifier = Modifier.size(19.dp))
+                    Spacer(Modifier.width(10.dp))
                     Box(modifier = Modifier.weight(1f)) {
                         if (library.searchQuery.isEmpty()) {
-                            Text("Search tracks, artists, albums, FLAC...", color = colors.textMuted, fontSize = 13.5.sp)
+                            Text("Search tracks, artists, albums, FLAC...", color = colors.textMuted, fontSize = 14.sp)
                         }
                         BasicTextField(
                             value = library.searchQuery,
@@ -179,7 +179,7 @@ fun SongsScreen(
                             textStyle = TextStyle(
                                 fontFamily = TakamuraSansFont,
                                 color = colors.textPrimary,
-                                fontSize = 13.8.sp,
+                                fontSize = 14.sp,
                                 fontWeight = FontWeight.Medium
                             ),
                             cursorBrush = SolidColor(colors.accent),
@@ -189,12 +189,12 @@ fun SongsScreen(
                     if (library.searchQuery.isNotEmpty()) {
                         Box(
                             modifier = Modifier
-                                .size(24.dp)
+                                .size(40.dp)
                                 .clip(CircleShape)
-                                .clickable { onSearchChange("") },
+                                .bouncingClickable { onSearchChange("") },
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(Icons.Rounded.Close, "Clear", tint = colors.textSecondary, modifier = Modifier.size(15.dp))
+                            Icon(Icons.Rounded.Close, "Clear search", tint = colors.textSecondary, modifier = Modifier.size(17.dp))
                         }
                     }
                 }
@@ -202,23 +202,23 @@ fun SongsScreen(
 
             Box(
                 modifier = Modifier
-                    .size(42.dp)
-                    .clip(RoundedCornerShape(10.dp))
+                    .size(48.dp)
+                    .clip(RoundedCornerShape(12.dp))
                     .background(colors.accent)
                     .bouncingClickable {
                         if (tracks.isNotEmpty()) onPlayTrack(tracks, 0, true)
                     },
                 contentAlignment = Alignment.Center
             ) {
-                Icon(Icons.Rounded.Shuffle, "Shuffle", tint = colors.onAccent, modifier = Modifier.size(19.dp))
+                Icon(Icons.Rounded.Shuffle, "Shuffle songs", tint = colors.onAccent, modifier = Modifier.size(21.dp))
             }
         }
 
-        // Filter & Sort Strip
+        // Filter & Sort Strip (8dp spacing)
         LazyRow(
             modifier = Modifier.fillMaxWidth(),
-            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(7.dp)
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             listOf("All", "Lossless", "Loved", "Most Played").forEachIndexed { idx, label ->
                 item(key = "flt_$idx") {
@@ -226,15 +226,15 @@ fun SongsScreen(
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
-                            .background(if (selected) colors.textPrimary else colors.surface)
-                            .border(0.6.dp, if (selected) colors.textPrimary else colors.hairline, RoundedCornerShape(8.dp))
+                            .background(if (selected) colors.primaryButton else colors.surface)
+                            .border(0.7.dp, if (selected) colors.primaryButton else colors.hairline, RoundedCornerShape(8.dp))
                             .bouncingClickable { quickFilter = idx }
-                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                            .padding(horizontal = 14.dp, vertical = 8.dp)
                     ) {
                         Text(
                             text = label,
-                            color = if (selected) Color(0xFF08080A) else colors.textSecondary,
-                            fontSize = 12.sp,
+                            color = if (selected) colors.onPrimaryButton else colors.textSecondary,
+                            fontSize = 12.5.sp,
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                         )
                     }
@@ -244,9 +244,9 @@ fun SongsScreen(
             item(key = "div") {
                 Box(
                     modifier = Modifier
-                        .padding(horizontal = 2.dp, vertical = 5.dp)
+                        .padding(horizontal = 2.dp, vertical = 7.dp)
                         .width(1.dp)
-                        .height(16.dp)
+                        .height(18.dp)
                         .background(colors.hairline)
                 )
             }
@@ -258,18 +258,18 @@ fun SongsScreen(
                         .clip(RoundedCornerShape(8.dp))
                         .background(if (selected) colors.accent.copy(alpha = 0.14f) else Color.Transparent)
                         .border(
-                            0.6.dp,
-                            if (selected) colors.accent.copy(alpha = 0.5f) else colors.hairline,
+                            0.7.dp,
+                            if (selected) colors.accent.copy(alpha = 0.55f) else colors.hairline,
                             RoundedCornerShape(8.dp)
                         )
                         .bouncingClickable { onSortChange(order) }
-                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
                 ) {
                     Text(
                         text = order.label,
                         color = if (selected) colors.accent else colors.textMuted,
                         fontFamily = TakamuraMonoFont,
-                        fontSize = 10.5.sp,
+                        fontSize = 11.sp,
                         fontWeight = FontWeight.Medium
                     )
                 }

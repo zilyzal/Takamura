@@ -1,16 +1,18 @@
-# Takamura v4.0 — "SUMI" (墨) Japanese Minimalist Offline Hi-Fi Player
+# Takamura v4.1 — "SUMI" (墨) Japanese Minimalist Offline Hi-Fi Player
 
-**Takamura v4.0 (SUMI Edition)** is an ultra-clean, Japanese minimalist offline music player built for **Android 17 (API 37.2)** and tuned for locked **120Hz AMOLED** fluidity on **Redmi Note 14S** (MediaTek Helio G99-Ultra + Mali-G57 MC2).
+**Takamura v4.1 (SUMI · UI/UX Pro Max Audited)** is an ultra-clean, Japanese minimalist offline music player built for **Android 17 (API 37.2)** and tuned for locked **120Hz AMOLED** fluidity on **Redmi Note 14S** (MediaTek Helio G99-Ultra + Mali-G57 MC2).
 
 ---
 
-## Highlights in `v4.0.0` ("SUMI · 墨")
+## Highlights in `v4.1.0` ("SUMI · 墨")
 
-### 1. Japanese Minimalist Design Language (*Kanso* 簡素 · *Ma* 間)
-- **Pure Sumi Ink & Crisp Shiro Contrast:** Pure `#000000` AMOLED / `#08080A` ink canvas, luminous `#F8F8FA` typography, razor `0.5dp` hairlines, crisp `10–14dp` architectural artwork corners, and surgical Japanese Vermilion (*Shu-iro* `#E63946`) hanko accents.
-- **6 Authentic Japanese Colorways:** *Sumi & Shu (墨・朱)*, *Adaptive Obi (帯色)*, *Ai-iro (藍色)*, *Matcha (抹茶)*, *Sakura (桜色)*, and *Kintsugi (金継)*.
-- **Architectural Typography:** Bundled `Plus Jakarta Sans` (clean geometric grotesk) paired with `JetBrains Mono` (tabular timestamps, track indices, lossless specs) and tasteful Japanese vinyl Obi micro-labels (`音楽`, `楽曲`, `盤面`, `書庫`, `音響`).
-- **Uncluttered Chrome & Stage:** Edge-to-edge docked navigation bar + sleek docked Mini-Player (with a razor 2dp top progress line), oversized `92%`-width crisp artwork in Now Playing with Apple-Music play/pause spring scaling (`0.93f ↔ 1.0f`), solid high-contrast Play/Pause button, and precision matte-black Vinyl mode.
+### 1. UI/UX Pro Max Audited Japanese Minimalist Design (*Kanso* 簡素 · *Ma* 間)
+- **3-Layer Design Token Architecture (`design-system/takamura/MASTER.md`):** Strict 4/8dp spacing rhythm (`TakamuraSpace`, `TakamuraRadius`, `TakamuraTouch`, `TakamuraIconSize`), zero hardcoded raw hexes in screens, and WCAG AA+ verified contrast (`#F9F9FB` primary 19.5:1, `#B6B6C0` secondary 9.3:1, `#8E8E98` muted 5.7:1).
+- **7 Authentic Japanese Colorways (Dark Sumi OLED + Light Washi Paper):** *Sumi & Shu (墨・朱)*, *Adaptive Obi (帯色)*, *Ai-iro (藍色)*, *Matcha (抹茶)*, *Sakura (桜色)*, *Kintsugi (金継)*, and **Washi Paper Light (和紙)** with automatic light/dark Android status & navigation bar icon switching.
+- **48dp Android Touch Targets, Bounded Ripples & Reduced Motion:** Every interactive icon button hits Android's `48dp` target minimum with bounded Material ripple state layers, `Role` accessibility semantics, `rememberSaveable` tab/filter persistence, and automatic Android Reduced Motion compliance (`Settings.Global.ANIMATOR_DURATION_SCALE`).
+- **Adaptive Landscape Hi-Fi DAC Now Playing:** Automatically switches into a two-column split layout (artwork on left, controls & scrubber on right) when rotated to landscape.
+- **Architectural Typography:** Bundled `Plus Jakarta Sans` paired with `JetBrains Mono` (tabular timestamps, track indices, lossless specs) and subtle Japanese vinyl Obi micro-labels (`音楽`, `楽曲`, `盤面`, `書庫`, `音響`).
+- **Uncluttered Chrome & Stage:** Edge-to-edge docked navigation bar + sleek docked Mini-Player (2.5dp top progress bar), oversized `90%`-width crisp artwork in Now Playing with Apple-Music play/pause spring scaling (`0.93f ↔ 1.0f`), solid high-contrast Play/Pause circle, and precision matte-black Vinyl mode.
 
 ### 2. Deep Audio Engine, Persistence & Library Upgrades
 - **Cold-Start Queue & Position Restore:** Automatically persists your active queue, current track, and playback position in DataStore so reopening Takamura resumes right where you left off.

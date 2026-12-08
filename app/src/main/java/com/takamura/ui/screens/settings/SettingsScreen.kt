@@ -103,26 +103,26 @@ fun SettingsScreen(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 SumiCard(
                     modifier = Modifier
-                        .size(40.dp)
+                        .size(48.dp)
                         .bouncingClickable(onClick = onBack),
                     shape = CircleShape
                 ) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = colors.textPrimary, modifier = Modifier.size(19.dp))
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = colors.textPrimary, modifier = Modifier.size(21.dp))
                     }
                 }
                 Spacer(Modifier.width(14.dp))
                 Column {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Settings", color = colors.textPrimary, fontSize = 24.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.6).sp)
                         Text("設定", color = colors.textMuted, fontSize = 12.sp, modifier = Modifier.padding(top = 2.dp))
                     }
-                    Text("TAKAMURA v4.0 SUMI · ANDROID 17 · 120HZ", color = colors.textMuted, fontFamily = TakamuraMonoFont, fontSize = 10.sp)
+                    Text("TAKAMURA v4.1 SUMI · ANDROID 17 · 120HZ", color = colors.textMuted, fontFamily = TakamuraMonoFont, fontSize = 10.5.sp)
                 }
             }
         }
 
-        // 1. 6 Authentic Japanese Colorways
+        // 1. 7 Authentic Japanese Colorways (6 Dark Sumi + Washi Paper Light!)
         item(key = "colorways_card") {
             SumiCard(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -137,12 +137,12 @@ fun SettingsScreen(
                                         .clip(RoundedCornerShape(10.dp))
                                         .background(if (selected) colors.surfaceElevated else colors.background)
                                         .border(
-                                            width = if (selected) 1.dp else 0.5.dp,
+                                            width = if (selected) 1.2.dp else 0.6.dp,
                                             color = if (selected) preset.primaryPreview else colors.hairline,
                                             shape = RoundedCornerShape(10.dp)
                                         )
                                         .bouncingClickable { viewModel.setThemePreset(preset) }
-                                        .padding(11.dp),
+                                        .padding(12.dp),
                                     verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     Row(
@@ -150,17 +150,24 @@ fun SettingsScreen(
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-                                            Box(Modifier.size(12.dp).clip(CircleShape).background(preset.primaryPreview))
-                                            Text(preset.jpLabel, color = colors.textMuted, fontSize = 10.5.sp)
+                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            Box(
+                                                Modifier
+                                                    .size(13.dp)
+                                                    .clip(CircleShape)
+                                                    .background(preset.primaryPreview)
+                                                    .border(0.5.dp, colors.hairline, CircleShape)
+                                            )
+                                            Text(preset.jpLabel, color = colors.textMuted, fontSize = 11.sp)
                                         }
                                         if (selected) {
-                                            Icon(Icons.Rounded.Check, null, tint = preset.primaryPreview, modifier = Modifier.size(15.dp))
+                                            Icon(Icons.Rounded.Check, null, tint = preset.primaryPreview, modifier = Modifier.size(16.dp))
                                         }
                                     }
-                                    Text(preset.label, color = colors.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                    Text(preset.label, color = colors.textPrimary, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                                 }
                             }
+                            if (pair.size == 1) Spacer(Modifier.weight(1f))
                         }
                     }
                 }
@@ -179,25 +186,27 @@ fun SettingsScreen(
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
+                                    .height(44.dp)
                                     .clip(RoundedCornerShape(10.dp))
-                                    .background(if (selected) colors.textPrimary else colors.background)
-                                    .border(0.6.dp, if (selected) colors.textPrimary else colors.hairline, RoundedCornerShape(10.dp))
-                                    .bouncingClickable { viewModel.setDefaultStageStyle(style) }
-                                    .padding(vertical = 10.dp),
+                                    .background(if (selected) colors.primaryButton else colors.background)
+                                    .border(0.7.dp, if (selected) colors.primaryButton else colors.hairline, RoundedCornerShape(10.dp))
+                                    .bouncingClickable { viewModel.setDefaultStageStyle(style) },
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
                                     text = "${style.label} · ${style.jpLabel}",
-                                    color = if (selected) Color(0xFF08080A) else colors.textSecondary,
-                                    fontSize = 12.sp,
+                                    color = if (selected) colors.onPrimaryButton else colors.textSecondary,
+                                    fontSize = 12.5.sp,
                                     fontWeight = FontWeight.Bold
                                 )
                             }
                         }
                     }
 
-                    SettingToggleRow("Pure AMOLED Black (#000000)", "Zero pixel emission on Redmi Note 14S OLED", prefs.amoledBlack) {
-                        viewModel.setAmoledBlack(it)
+                    if (!colors.isLight) {
+                        SettingToggleRow("Pure AMOLED Black (#000000)", "Zero pixel emission on Redmi Note 14S OLED", prefs.amoledBlack) {
+                            viewModel.setAmoledBlack(it)
+                        }
                     }
                     SettingToggleRow("Subtle Top Radial Glow", "Clean band-free album aura in Now Playing", prefs.fluidShaderEnabled) {
                         viewModel.setFluidShader(it)
@@ -249,27 +258,24 @@ fun SettingsScreen(
                     SettingsSectionTitle("LIBRARY HYGIENE", "書庫管理")
 
                     Text("Minimum Track Duration", color = colors.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf(0, 15, 20, 30, 60).forEach { sec ->
                             val selected = prefs.minDurationSec == sec
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
+                                    .height(44.dp)
                                     .clip(RoundedCornerShape(8.dp))
-                                    .background(if (selected) colors.textPrimary else colors.background)
-                                    .border(0.6.dp, if (selected) colors.textPrimary else colors.hairline, RoundedCornerShape(8.dp))
-                                    .clickable {
-                                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                                        viewModel.setMinDurationSec(sec)
-                                    }
-                                    .padding(vertical = 9.dp),
+                                    .background(if (selected) colors.primaryButton else colors.background)
+                                    .border(0.7.dp, if (selected) colors.primaryButton else colors.hairline, RoundedCornerShape(8.dp))
+                                    .bouncingClickable { viewModel.setMinDurationSec(sec) },
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
                                     text = if (sec == 0) "All" else "${sec}s",
-                                    color = if (selected) Color(0xFF08080A) else colors.textSecondary,
+                                    color = if (selected) colors.onPrimaryButton else colors.textSecondary,
                                     fontFamily = TakamuraMonoFont,
-                                    fontSize = 11.5.sp,
+                                    fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold
                                 )
                             }

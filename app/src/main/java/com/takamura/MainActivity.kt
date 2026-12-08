@@ -116,6 +116,14 @@ class MainActivity : ComponentActivity() {
                 onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
             }
 
+            val isLightTheme = prefs.themePreset == com.takamura.domain.model.ThemePreset.WASHI_LIGHT
+            LaunchedEffect(isLightTheme) {
+                androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).apply {
+                    isAppearanceLightStatusBars = isLightTheme
+                    isAppearanceLightNavigationBars = isLightTheme
+                }
+            }
+
             TakamuraTheme(
                 palette = palette,
                 themePreset = prefs.themePreset,
@@ -553,14 +561,14 @@ private fun PermissionOnboardingStage(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(48.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(colors.textPrimary)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(colors.primaryButton)
                         .bouncingClickable(onClick = onGrantClick),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = "Allow Audio Access",
-                        color = Color(0xFF08080A),
+                        color = colors.onPrimaryButton,
                         fontSize = 14.5.sp,
                         fontWeight = FontWeight.Bold
                     )

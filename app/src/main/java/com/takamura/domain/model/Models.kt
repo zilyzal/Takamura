@@ -72,6 +72,13 @@ enum class ThemePreset(
         subtitle = "Architectural brushed gold",
         primaryPreview = Color(0xFFE5B85C),
         secondaryPreview = Color(0xFFF59E0B)
+    ),
+    WASHI_LIGHT(
+        label = "Washi Paper",
+        jpLabel = "和紙",
+        subtitle = "Crisp Japanese light paper & ink",
+        primaryPreview = Color(0xFFD92D3A),
+        secondaryPreview = Color(0xFFF7F6F2)
     )
 }
 

@@ -224,22 +224,22 @@ fun AlbumsScreen(
                             ) {
                                 SumiCard(
                                     modifier = Modifier
-                                        .size(40.dp)
+                                        .size(48.dp)
                                         .bouncingClickable { selectedAlbum = null },
                                     shape = CircleShape
                                 ) {
                                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = colors.textPrimary, modifier = Modifier.size(19.dp))
+                                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back to albums", tint = colors.textPrimary, modifier = Modifier.size(21.dp))
                                     }
                                 }
                                 Text(
                                     text = if (targetAlbum.year > 0) "ALBUM · ${targetAlbum.year}" else "ALBUM",
                                     color = colors.textMuted,
                                     fontFamily = TakamuraMonoFont,
-                                    fontSize = 10.5.sp,
+                                    fontSize = 11.sp,
                                     letterSpacing = 1.2.sp
                                 )
-                                Spacer(Modifier.width(40.dp))
+                                Spacer(Modifier.width(48.dp))
                             }
 
                             Spacer(Modifier.height(18.dp))
@@ -254,7 +254,7 @@ fun AlbumsScreen(
                                 cornerRadius = 12.dp,
                                 modifier = Modifier
                                     .size(226.dp)
-                                    .border(0.6.dp, colors.hairline, RoundedCornerShape(12.dp))
+                                    .border(0.7.dp, colors.hairline, RoundedCornerShape(12.dp))
                                     .sharedElement(
                                         rememberSharedContentState(key = "album_art_${targetAlbum.id}"),
                                         this@AnimatedContent
@@ -273,21 +273,21 @@ fun AlbumsScreen(
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            Spacer(Modifier.height(3.dp))
+                            Spacer(Modifier.height(4.dp))
                             Text(
                                 text = targetAlbum.artist,
                                 color = colors.accent,
-                                fontSize = 14.5.sp,
+                                fontSize = 15.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            Spacer(Modifier.height(3.dp))
+                            Spacer(Modifier.height(4.dp))
                             Text(
                                 text = "${albumTracks.size} TRACKS · ${formatDuration(targetAlbum.totalDurationMs)}",
                                 color = colors.textMuted,
                                 fontFamily = TakamuraMonoFont,
-                                fontSize = 10.5.sp
+                                fontSize = 11.sp
                             )
 
                             Spacer(Modifier.height(18.dp))
@@ -299,28 +299,28 @@ fun AlbumsScreen(
                                 Box(
                                     modifier = Modifier
                                         .weight(1f)
-                                        .height(44.dp)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(colors.textPrimary)
+                                        .height(48.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(colors.primaryButton)
                                         .bouncingClickable {
                                             if (albumTracks.isNotEmpty()) onPlayTracks(albumTracks, 0, false)
                                         },
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                        Icon(Icons.Rounded.PlayArrow, null, tint = Color(0xFF08080A), modifier = Modifier.size(19.dp))
-                                        Text("Play", color = Color(0xFF08080A), fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Icon(Icons.Rounded.PlayArrow, null, tint = colors.onPrimaryButton, modifier = Modifier.size(20.dp))
+                                        Text("Play", color = colors.onPrimaryButton, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                                     }
                                 }
 
                                 SumiCard(
                                     modifier = Modifier
                                         .weight(1f)
-                                        .height(44.dp)
+                                        .height(48.dp)
                                         .bouncingClickable {
                                             if (albumTracks.isNotEmpty()) onPlayTracks(albumTracks, 0, true)
                                         },
-                                    shape = RoundedCornerShape(10.dp),
+                                    shape = RoundedCornerShape(12.dp),
                                     elevated = true
                                 ) {
                                     Row(
@@ -328,9 +328,9 @@ fun AlbumsScreen(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.Center
                                     ) {
-                                        Icon(Icons.Rounded.Shuffle, null, tint = colors.accent, modifier = Modifier.size(17.dp))
+                                        Icon(Icons.Rounded.Shuffle, null, tint = colors.accent, modifier = Modifier.size(18.dp))
                                         Spacer(Modifier.width(6.dp))
-                                        Text("Shuffle", color = colors.textPrimary, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                                        Text("Shuffle", color = colors.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                                     }
                                 }
                             }

@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -51,12 +52,19 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.takamura.domain.model.Track
 import com.takamura.ui.theme.LocalTakamuraColors
+import com.takamura.ui.theme.TakamuraIconSize
+import com.takamura.ui.theme.TakamuraRadius
+import com.takamura.ui.theme.TakamuraSpace
+import com.takamura.ui.theme.TakamuraTouch
 import kotlinx.coroutines.launch
 
 enum class MainTab(val label: String, val jpLabel: String, val icon: ImageVector) {
@@ -66,12 +74,6 @@ enum class MainTab(val label: String, val jpLabel: String, val icon: ImageVector
     LIBRARY("Library", "書庫", Icons.Rounded.LibraryMusic)
 }
 
-/**
- * Clean Docked Japanese Minimalist Mini-Player Bar:
- * - Razor-thin 2dp accent progress line flush along the top edge (zero parent recomposition!)
- * - Crisp 42dp artwork (8dp corners), bold title + neutral artist, clean transport icons
- * - Swipe left/right to skip track; tap or drag up to open Now Playing
- */
 @Composable
 fun DockedMiniPlayerBar(
     track: Track,
@@ -100,9 +102,7 @@ fun DockedMiniPlayerBar(
                     onVerticalDrag = { change, dragAmount ->
                         change.consume()
                         lastVerticalVel = dragAmount
-                        if (dragAmount < 0f) {
-                            onVerticalDragDelta(-dragAmount)
-                        }
+                        if (dragAmount < 0f) onVerticalDragDelta(-dragAmount)
                     },
                     onDragEnd = {
                         onVerticalDragEnd(lastVerticalVel)
@@ -111,13 +111,12 @@ fun DockedMiniPlayerBar(
                 )
             }
     ) {
-        // Razor-thin 2dp progress hairline flush across the top edge
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(2.dp)
+                .height(2.5.dp)
         ) {
-            drawRect(color = Color.White.copy(alpha = 0.08f))
+            drawRect(color = colors.trackRail)
             val frac = progressProvider().coerceIn(0f, 1f)
             if (frac > 0.002f) {
                 drawRect(
@@ -131,8 +130,8 @@ fun DockedMiniPlayerBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(60.dp)
-                .padding(horizontal = 14.dp)
+                .height(64.dp)
+                .padding(start = TakamuraSpace.lg, end = TakamuraSpace.sm)
                 .graphicsLayer { translationX = slideX.value },
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -167,7 +166,8 @@ fun DockedMiniPlayerBar(
                     }
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
+                        indication = ripple(bounded = true),
+                        role = Role.Button,
                         onClick = onExpand
                     ),
                 verticalAlignment = Alignment.CenterVertically
@@ -179,15 +179,15 @@ fun DockedMiniPlayerBar(
                     artworkUri = track.artworkUri,
                     filePath = track.filePath,
                     contentDescription = track.title,
-                    cornerRadius = 8.dp,
-                    modifier = Modifier.size(42.dp)
+                    cornerRadius = TakamuraRadius.sm,
+                    modifier = Modifier.size(44.dp)
                 )
-                Spacer(modifier = Modifier.width(12.dp))
+                Spacer(modifier = Modifier.width(TakamuraSpace.md))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = track.title,
                         color = colors.textPrimary,
-                        fontSize = 14.sp,
+                        fontSize = 14.5.sp,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -195,52 +195,49 @@ fun DockedMiniPlayerBar(
                     Text(
                         text = track.artist,
                         color = colors.textSecondary,
-                        fontSize = 12.sp,
+                        fontSize = 12.5.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.width(6.dp))
+            Spacer(modifier = Modifier.width(TakamuraSpace.xs))
 
+            // 48dp Android minimum touch targets
             Box(
                 modifier = Modifier
-                    .size(40.dp)
+                    .size(TakamuraTouch.min)
                     .clip(CircleShape)
-                    .bouncingClickable(scaleDown = 0.88f, onClick = onTogglePlay),
+                    .bouncingClickable(scaleDown = 0.92f, onClick = onTogglePlay),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                     contentDescription = if (isPlaying) "Pause" else "Play",
                     tint = colors.textPrimary,
-                    modifier = Modifier.size(25.dp)
+                    modifier = Modifier.size(26.dp)
                 )
             }
 
             Box(
                 modifier = Modifier
-                    .size(38.dp)
+                    .size(TakamuraTouch.min)
                     .clip(CircleShape)
-                    .bouncingClickable(scaleDown = 0.88f, onClick = onSkipNext),
+                    .bouncingClickable(scaleDown = 0.92f, onClick = onSkipNext),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.Rounded.SkipNext,
-                    contentDescription = "Next",
+                    contentDescription = "Skip next",
                     tint = colors.textSecondary,
-                    modifier = Modifier.size(23.dp)
+                    modifier = Modifier.size(24.dp)
                 )
             }
         }
     }
 }
 
-/**
- * Clean Edge-to-Edge Japanese Minimalist Bottom Navigation Bar:
- * - Zero floating-pill bulk; crisp 0.5dp hairline divider & tiny surgical active dot indicator
- */
 @Composable
 fun SumiBottomNavBar(
     selectedTab: MainTab,
@@ -260,8 +257,8 @@ fun SumiBottomNavBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(58.dp)
-                .padding(horizontal = 8.dp),
+                .height(60.dp)
+                .padding(horizontal = TakamuraSpace.sm),
             verticalAlignment = Alignment.CenterVertically
         ) {
             MainTab.entries.forEach { tab ->
@@ -276,9 +273,11 @@ fun SumiBottomNavBar(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
+                        .semantics { selected = isSelected }
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
-                            indication = null
+                            indication = ripple(bounded = true),
+                            role = Role.Tab
                         ) {
                             if (!isSelected) {
                                 view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
@@ -290,22 +289,22 @@ fun SumiBottomNavBar(
                 ) {
                     Icon(
                         imageVector = tab.icon,
-                        contentDescription = tab.label,
+                        contentDescription = null,
                         tint = contentColor,
-                        modifier = Modifier.size(21.dp)
+                        modifier = Modifier.size(TakamuraIconSize.md)
                     )
                     Spacer(modifier = Modifier.height(3.dp))
                     Text(
                         text = tab.label,
                         color = contentColor,
-                        fontSize = 10.5.sp,
+                        fontSize = 11.sp,
                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                         maxLines = 1
                     )
                     Spacer(modifier = Modifier.height(3.dp))
                     Box(
                         modifier = Modifier
-                            .size(width = if (isSelected) 12.dp else 0.dp, height = 2.dp)
+                            .size(width = if (isSelected) 14.dp else 0.dp, height = 2.dp)
                             .clip(RoundedCornerShape(1.dp))
                             .background(if (isSelected) colors.accent else Color.Transparent)
                     )
