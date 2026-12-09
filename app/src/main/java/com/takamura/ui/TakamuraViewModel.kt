@@ -7,19 +7,28 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.takamura.AppContainer
 import com.takamura.data.artwork.ArtworkEngine
+import com.takamura.data.local.ListeningEventEntity
 import com.takamura.domain.model.Album
+import com.takamura.domain.model.AlbumStat
 import com.takamura.domain.model.Artist
+import com.takamura.domain.model.ArtistStat
 import com.takamura.domain.model.ArtworkPalette
+import com.takamura.domain.model.AudioStreamInfo
+import com.takamura.domain.model.DailyListeningPoint
 import com.takamura.domain.model.EqualizerState
+import com.takamura.domain.model.ListeningArchetype
 import com.takamura.domain.model.MusicFolder
 import com.takamura.domain.model.PlaybackMetaState
 import com.takamura.domain.model.PlaybackProgressState
 import com.takamura.domain.model.PlayerStageStyle
 import com.takamura.domain.model.Playlist
+import com.takamura.domain.model.QueueBookmark
 import com.takamura.domain.model.ReverbPresetUi
+import com.takamura.domain.model.ScrubberStyle
 import com.takamura.domain.model.SortOrder
 import com.takamura.domain.model.ThemePreset
 import com.takamura.domain.model.Track
+import com.takamura.domain.model.UiFontScale
 import com.takamura.domain.model.UserPrefs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -28,10 +37,13 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.util.Calendar
 import kotlin.random.Random
 
 @Immutable
@@ -50,13 +62,28 @@ data class LibraryUiState(
     val artists: List<Artist> = emptyList(),
     val folders: List<MusicFolder> = emptyList(),
     val playlists: List<Playlist> = emptyList(),
-    val topArtists: List<com.takamura.domain.model.ArtistStat> = emptyList(),
+    val topArtists: List<ArtistStat> = emptyList(),
     val totalDurationMs: Long = 0L,
     val totalStorageBytes: Long = 0L,
     val totalPlayCount: Int = 0,
     val searchQuery: String = "",
     val sortOrder: SortOrder = SortOrder.TITLE,
-    val hasAudioPermission: Boolean = false
+    val hasAudioPermission: Boolean = false,
+    val pinnedTracks: List<Track> = emptyList(),
+    val topAlbums: List<AlbumStat> = emptyList(),
+    val dailyHeatmap: List<DailyListeningPoint> = emptyList(),
+    val currentStreakDays: Int = 0,
+    val longestStreakDays: Int = 0,
+    val listeningArchetype: ListeningArchetype = ListeningArchetype(
+        "Quiet Collector",
+        "静聴家",
+        "Building your listening signature."
+    ),
+    val queueBookmarks: List<QueueBookmark> = emptyList(),
+    val hiResVault: List<Track> = emptyList(),
+    val shortBursts: List<Track> = emptyList(),
+    val longJourneys: List<Track> = emptyList(),
+    val decadeMixes: Map<String, List<Track>> = emptyMap()
 )
 
 class TakamuraViewModel(private val container: AppContainer) : ViewModel() {
@@ -76,6 +103,7 @@ class TakamuraViewModel(private val container: AppContainer) : ViewModel() {
     val toastMessage: StateFlow<String?> = _toastMessage.asStateFlow()
     val playbackState: StateFlow<PlaybackMetaState> = playback.metaState
     val progressState: StateFlow<PlaybackProgressState> = playback.progressState
+    val trackTransitionDirection: StateFlow<Int> = playback.trackTransitionDirection
     val equalizerState: StateFlow<EqualizerState> = fx.state
     val allFoldersState: StateFlow<List<MusicFolder>> = repo.allFoldersFlow.stateIn(
         scope = viewModelScope,
@@ -89,6 +117,9 @@ class TakamuraViewModel(private val container: AppContainer) : ViewModel() {
     )
 
     init {
+        playback.onSleepTimerExtended = {
+            postNotice("Sleep timer extended +10m")
+        }
         playback.connect()
 
         viewModelScope.launch {
@@ -122,6 +153,30 @@ class TakamuraViewModel(private val container: AppContainer) : ViewModel() {
         }
 
         viewModelScope.launch {
+            repo.prefsRepo.prefs
+                .distinctUntilChangedBy { it.sleepFadeSec }
+                .collect { prefs ->
+                    playback.setSleepFadeSec(prefs.sleepFadeSec)
+                }
+        }
+
+        viewModelScope.launch {
+            repo.prefsRepo.prefs
+                .distinctUntilChangedBy { it.sleepShakeToExtend }
+                .collect { prefs ->
+                    playback.setSleepShakeToExtend(prefs.sleepShakeToExtend)
+                }
+        }
+
+        viewModelScope.launch {
+            repo.prefsRepo.prefs
+                .distinctUntilChangedBy { it.insertAfterLastQueued }
+                .collect { prefs ->
+                    playback.setInsertAfterLastQueued(prefs.insertAfterLastQueued)
+                }
+        }
+
+        viewModelScope.launch {
             playback.metaState
                 .distinctUntilChangedBy { "${it.currentTrack?.albumId}_${it.currentTrack?.id}" }
                 .collect { st ->
@@ -135,16 +190,21 @@ class TakamuraViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
-    val libraryState: StateFlow<LibraryUiState> = combine(
-        repo.tracksFlow,
-        repo.playlistsFlow,
-        repo.prefsRepo.prefs,
-        searchQuery,
-        permissionFlow
-    ) { tracks, playlists, prefs, query, hasPerm ->
+    private val sortOrderFlow = repo.prefsRepo.prefs
+        .map { it.sortOrder }
+        .distinctUntilChanged()
+
+    private val baseLibraryFlow = combine(
+        combine(repo.tracksFlow, repo.playlistsFlow, sortOrderFlow) { tracks, playlists, sortOrder ->
+            Triple(tracks, playlists, sortOrder)
+        },
+        combine(repo.listeningEventsFlow, repo.queueBookmarksFlow, permissionFlow) { events, bookmarks, hasPerm ->
+            Triple(events, bookmarks, hasPerm)
+        }
+    ) { (tracks, playlists, sortOrder), (events, bookmarks, hasPerm) ->
         val latest = tracks.sortedByDescending { it.dateAddedSec }
 
-        val sorted = when (prefs.sortOrder) {
+        val sorted = when (sortOrder) {
             SortOrder.TITLE -> tracks.sortedBy { it.title.lowercase() }
             SortOrder.ARTIST -> tracks.sortedWith(compareBy({ it.artist.lowercase() }, { it.title.lowercase() }))
             SortOrder.ALBUM -> tracks.sortedWith(compareBy({ it.album.lowercase() }, { it.trackNumber }, { it.title.lowercase() }))
@@ -153,19 +213,7 @@ class TakamuraViewModel(private val container: AppContainer) : ViewModel() {
             SortOrder.MOST_PLAYED -> tracks.sortedWith(compareByDescending<Track> { it.playCount }.thenBy { it.title.lowercase() })
         }
 
-        val filtered = if (query.isBlank()) {
-            sorted
-        } else {
-            val q = query.trim().lowercase()
-            sorted.filter {
-                it.title.lowercase().contains(q) ||
-                    it.artist.lowercase().contains(q) ||
-                    it.album.lowercase().contains(q) ||
-                    it.folderName.lowercase().contains(q) ||
-                    it.codecLabel.lowercase().contains(q)
-            }
-        }
-
+        val pinnedTracks = sorted.filter { it.isPinned }
         val forYou = tracks
             .sortedBy { ((it.id xor sessionSeed.toLong()) * 2654435761L).toInt() }
             .take(14)
@@ -182,26 +230,61 @@ class TakamuraViewModel(private val container: AppContainer) : ViewModel() {
             .take(18)
         val freshlyAdded = latest.take(18)
         val lossless = tracks.filter { it.isLossless }
+        val hiResVault = tracks
+            .filter { it.isLossless }
+            .sortedWith(compareByDescending<Track> { it.bitrateKbps }.thenByDescending { it.sizeBytes })
+        val shortBursts = tracks
+            .filter { it.durationMs in 1L..180_000L }
+            .sortedBy { it.durationMs }
+            .take(24)
+        val longJourneys = tracks
+            .filter { it.durationMs >= 360_000L }
+            .sortedByDescending { it.durationMs }
+            .take(24)
+        val decadeMixes = tracks
+            .filter { it.year in 1920..2099 }
+            .groupBy { "${(it.year / 10) * 10}s" }
+            .entries
+            .sortedByDescending { it.key }
+            .associate { it.key to it.value }
+
+        val albums = repo.deriveAlbums(tracks)
+        val artists = repo.deriveArtists(tracks)
+        val folders = repo.deriveFolders(tracks)
+
         val totalDuration = tracks.sumOf { it.durationMs }
         val totalStorage = tracks.sumOf { it.sizeBytes }
         val totalPlays = tracks.sumOf { it.playCount }
+
         val topArtists = tracks
             .groupBy { it.artist.ifBlank { "Unknown Artist" } }
             .map { (name, list) ->
-                com.takamura.domain.model.ArtistStat(
+                ArtistStat(
                     name = name,
                     playCount = list.sumOf { it.playCount },
                     trackCount = list.size,
                     representativeTrack = list.maxByOrNull { it.playCount } ?: list.firstOrNull()
                 )
             }
-            .sortedWith(compareByDescending<com.takamura.domain.model.ArtistStat> { it.playCount }.thenByDescending { it.trackCount })
+            .sortedWith(compareByDescending<ArtistStat> { it.playCount }.thenByDescending { it.trackCount })
             .take(6)
+
+        val playsByAlbumId = tracks
+            .groupBy { if (it.albumId > 0L) it.albumId else it.album.lowercase().hashCode().toLong() }
+            .mapValues { (_, list) -> list.sumOf { it.playCount } }
+
+        val topAlbums = albums
+            .map { alb -> AlbumStat(album = alb, playCount = playsByAlbumId[alb.id] ?: 0) }
+            .sortedWith(compareByDescending<AlbumStat> { it.playCount }.thenByDescending { it.album.trackCount })
+            .take(6)
+
+        val (dailyHeatmap, currentStreak, longestStreak) = computeHeatmapAndStreaks(events)
+        val archetype = computeListeningArchetype(tracks, events, topArtists, totalPlays)
 
         LibraryUiState(
             allTracks = tracks,
             latestTracks = latest,
-            filteredTracks = filtered,
+            filteredTracks = sorted,
             forYouPicks = forYou,
             favorites = favorites,
             recentlyPlayed = recentlyPlayed,
@@ -209,18 +292,49 @@ class TakamuraViewModel(private val container: AppContainer) : ViewModel() {
             forgottenGems = forgottenGems,
             freshlyAdded = freshlyAdded,
             losslessTracks = lossless,
-            albums = repo.deriveAlbums(tracks),
-            artists = repo.deriveArtists(tracks),
-            folders = repo.deriveFolders(tracks),
+            albums = albums,
+            artists = artists,
+            folders = folders,
             playlists = playlists,
             topArtists = topArtists,
             totalDurationMs = totalDuration,
             totalStorageBytes = totalStorage,
             totalPlayCount = totalPlays,
-            searchQuery = query,
-            sortOrder = prefs.sortOrder,
-            hasAudioPermission = hasPerm
+            searchQuery = "",
+            sortOrder = sortOrder,
+            hasAudioPermission = hasPerm,
+            pinnedTracks = pinnedTracks,
+            topAlbums = topAlbums,
+            dailyHeatmap = dailyHeatmap,
+            currentStreakDays = currentStreak,
+            longestStreakDays = longestStreak,
+            listeningArchetype = archetype,
+            queueBookmarks = bookmarks,
+            hiResVault = hiResVault,
+            shortBursts = shortBursts,
+            longJourneys = longJourneys,
+            decadeMixes = decadeMixes
         )
+    }.flowOn(Dispatchers.Default)
+
+    // Search filtering runs downstream so keystrokes NEVER recompute albums/artists/folders/stats/mixes!
+    val libraryState: StateFlow<LibraryUiState> = combine(
+        baseLibraryFlow,
+        searchQuery
+    ) { base, query ->
+        if (query.isBlank()) {
+            base.copy(searchQuery = query)
+        } else {
+            val q = query.trim().lowercase()
+            val filtered = base.filteredTracks.filter {
+                it.title.lowercase().contains(q) ||
+                    it.artist.lowercase().contains(q) ||
+                    it.album.lowercase().contains(q) ||
+                    it.folderName.lowercase().contains(q) ||
+                    it.codecLabel.lowercase().contains(q)
+            }
+            base.copy(filteredTracks = filtered, searchQuery = query)
+        }
     }
         .flowOn(Dispatchers.Default)
         .stateIn(
@@ -228,6 +342,133 @@ class TakamuraViewModel(private val container: AppContainer) : ViewModel() {
             started = SharingStarted.WhileSubscribed(5000),
             initialValue = LibraryUiState(hasAudioPermission = repo.hasAudioPermission())
         )
+
+    private fun computeHeatmapAndStreaks(
+        events: List<ListeningEventEntity>
+    ): Triple<List<DailyListeningPoint>, Int, Int> {
+        val todayEpoch = System.currentTimeMillis() / 86_400_000L
+        val grouped = events.groupBy { it.dayEpoch }
+
+        val heatmap = (27 downTo 0).map { offset ->
+            val day = todayEpoch - offset.toLong()
+            val dayEvents = grouped[day].orEmpty()
+            DailyListeningPoint(
+                dayEpoch = day,
+                playCount = dayEvents.size,
+                listenedMs = dayEvents.sumOf { it.listenedMs }
+            )
+        }
+
+        val activeDays = grouped.keys.sorted()
+        if (activeDays.isEmpty()) {
+            return Triple(heatmap, 0, 0)
+        }
+
+        var longest = 1
+        var run = 1
+        for (i in 1 until activeDays.size) {
+            if (activeDays[i] == activeDays[i - 1] + 1L) {
+                run += 1
+                if (run > longest) longest = run
+            } else {
+                run = 1
+            }
+        }
+
+        val activeSet = activeDays.toHashSet()
+        var current = 0
+        var cursor = when {
+            todayEpoch in activeSet -> todayEpoch
+            (todayEpoch - 1L) in activeSet -> todayEpoch - 1L
+            else -> -1L
+        }
+        while (cursor >= 0L && cursor in activeSet) {
+            current += 1
+            cursor -= 1L
+        }
+
+        return Triple(heatmap, current, longest)
+    }
+
+    private fun computeListeningArchetype(
+        tracks: List<Track>,
+        events: List<ListeningEventEntity>,
+        topArtists: List<ArtistStat>,
+        totalPlays: Int
+    ): ListeningArchetype {
+        if (totalPlays == 0 && events.isEmpty()) {
+            return ListeningArchetype(
+                title = "Quiet Collector",
+                jpTitle = "静聴家",
+                summary = "Building your listening signature."
+            )
+        }
+
+        if (events.size >= 4) {
+            val cal = Calendar.getInstance()
+            val lateNightCount = events.count { ev ->
+                cal.timeInMillis = ev.playedAtMs
+                val hr = cal.get(Calendar.HOUR_OF_DAY)
+                hr >= 22 || hr < 4
+            }
+            if (lateNightCount.toFloat() / events.size >= 0.42f) {
+                return ListeningArchetype(
+                    title = "Midnight Audiophile",
+                    jpTitle = "深夜聴者",
+                    summary = "Most immersed during quiet late-night sessions."
+                )
+            }
+        }
+
+        val losslessRatio = if (tracks.isNotEmpty()) {
+            tracks.count { it.isLossless }.toFloat() / tracks.size
+        } else 0f
+        if (losslessRatio >= 0.45f) {
+            return ListeningArchetype(
+                title = "Master Tape Purist",
+                jpTitle = "原盤主義",
+                summary = "Curates uncompressed lossless studio recordings."
+            )
+        }
+
+        val playedTracks = tracks.filter { it.playCount > 0 }
+        val avgPlayedMs = if (playedTracks.isNotEmpty()) {
+            playedTracks.sumOf { it.durationMs } / playedTracks.size
+        } else 0L
+        if (avgPlayedMs >= 300_000L) {
+            return ListeningArchetype(
+                title = "Deep Album Voyager",
+                jpTitle = "長編探求",
+                summary = "Savors expansive, long-form acoustic journeys."
+            )
+        }
+
+        val topArtistShare = if (totalPlays > 0 && topArtists.isNotEmpty()) {
+            topArtists.first().playCount.toFloat() / totalPlays
+        } else 0f
+        if (topArtistShare >= 0.35f) {
+            return ListeningArchetype(
+                title = "Devoted Patron",
+                jpTitle = "一途愛好",
+                summary = "Returns faithfully to signature artists and records."
+            )
+        }
+
+        val distinctPlayedArtists = playedTracks.map { it.artist }.distinct().size
+        if (distinctPlayedArtists >= 10) {
+            return ListeningArchetype(
+                title = "Sonic Nomad",
+                jpTitle = "音旅人",
+                summary = "Explores wide sonic landscapes across every session."
+            )
+        }
+
+        return ListeningArchetype(
+            title = "Studio Connoisseur",
+            jpTitle = "音響通",
+            summary = "Balanced daily curation across your private archive."
+        )
+    }
 
     private fun postNotice(msg: String) {
         viewModelScope.launch {
@@ -289,6 +530,20 @@ class TakamuraViewModel(private val container: AppContainer) : ViewModel() {
     fun clearUpcomingQueue() = playback.clearUpcomingQueue()
     fun toggleABLoop() = playback.toggleABLoop()
     fun clearABLoop() = playback.clearABLoop()
+
+    fun saveCurrentABLoop() {
+        if (playback.saveCurrentABLoop()) {
+            postNotice("A–B loop saved to track")
+        } else {
+            postNotice("Set both A and B points first")
+        }
+    }
+
+    fun clearSavedABLoop() {
+        playback.clearSavedABLoop()
+        postNotice("Saved A–B loop cleared")
+    }
+
     fun adjustLyricOffsetMs(deltaMs: Long) = playback.adjustLyricOffsetMs(deltaMs)
     fun resetLyricOffset() = playback.resetLyricOffset()
     fun togglePlayPause() = playback.togglePlayPause()
@@ -310,6 +565,55 @@ class TakamuraViewModel(private val container: AppContainer) : ViewModel() {
 
     fun toggleFavorite(track: Track) = viewModelScope.launch {
         repo.toggleFavorite(track.id, track.isFavorite)
+    }
+
+    fun togglePinTrack(track: Track) = viewModelScope.launch {
+        repo.togglePinTrack(track.id, track.isPinned)
+        postNotice(if (track.isPinned) "Unpinned \"${track.title}\"" else "Pinned \"${track.title}\"")
+    }
+
+    suspend fun inspectAudioStream(track: Track): AudioStreamInfo = repo.inspectAudioStream(track)
+
+    // Queue Bookmarks & Save Queue as Playlist
+    fun saveCurrentQueueAsPlaylist(name: String) = viewModelScope.launch {
+        val queueIds = playbackState.value.queue.map { it.id }.filter { it > 0L }
+        val cleanName = name.trim()
+        if (cleanName.isBlank() || queueIds.isEmpty()) return@launch
+        val newId = repo.createPlaylist(cleanName)
+        repo.addTracksToPlaylist(newId, queueIds)
+        postNotice("Saved ${queueIds.size} tracks to \"$cleanName\"")
+    }
+
+    fun saveQueueBookmark(name: String) = viewModelScope.launch {
+        val meta = playbackState.value
+        val prog = progressState.value
+        val queueIds = meta.queue.map { it.id }.filter { it > 0L }
+        if (queueIds.isEmpty()) {
+            postNotice("Queue is empty")
+            return@launch
+        }
+        val label = name.trim().ifBlank { meta.currentTrack?.title ?: "Session Bookmark" }
+        repo.saveQueueBookmark(
+            name = label,
+            trackIds = queueIds,
+            currentIndex = meta.currentIndex.coerceAtLeast(0),
+            positionMs = prog.positionMs.coerceAtLeast(0L)
+        )
+        postNotice("Bookmarked queue \"$label\"")
+    }
+
+    fun restoreQueueBookmark(bookmark: QueueBookmark) {
+        val ok = playback.restoreQueueBookmark(bookmark, libraryState.value.allTracks)
+        if (ok) {
+            postNotice("Restored \"${bookmark.name}\"")
+        } else {
+            postNotice("Bookmarked tracks no longer found")
+        }
+    }
+
+    fun deleteQueueBookmark(id: Long) = viewModelScope.launch {
+        repo.deleteQueueBookmark(id)
+        postNotice("Bookmark removed")
     }
 
     fun createPlaylist(name: String) = viewModelScope.launch {
@@ -357,15 +661,25 @@ class TakamuraViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
+    fun importPlaylistM3u(uri: Uri, fallbackName: String) = viewModelScope.launch {
+        val (name, count) = repo.importPlaylistM3u(uri, fallbackName, libraryState.value.allTracks)
+        if (count > 0) {
+            postNotice("Imported \"$name\" ($count tracks)")
+        } else {
+            postNotice("No matching library tracks found")
+        }
+    }
+
     fun clearPlayHistory() = viewModelScope.launch {
         repo.clearPlayHistory()
+        repo.clearListeningEvents()
         postNotice("Listening history cleared")
     }
 
     // Multi-Select Batch Operations
     fun batchPlayNext(tracks: List<Track>) {
         if (tracks.isEmpty()) return
-        tracks.asReversed().forEach { playback.playNext(it) }
+        playback.playNextBatch(tracks)
         postNotice("Queued ${tracks.size} tracks next")
     }
 
@@ -385,22 +699,16 @@ class TakamuraViewModel(private val container: AppContainer) : ViewModel() {
 
     fun batchAddToPlaylist(playlistId: Long, trackIds: List<Long>) = viewModelScope.launch {
         if (trackIds.isEmpty()) return@launch
-        trackIds.forEach { repo.addTrackToPlaylist(playlistId, it) }
+        repo.addTracksToPlaylist(playlistId, trackIds)
         postNotice("Added ${trackIds.size} tracks to playlist")
     }
 
     fun createPlaylistAndAddTracks(name: String, trackIds: List<Long>) = viewModelScope.launch {
-        if (name.isBlank() || trackIds.isEmpty()) return@launch
-        val first = trackIds.first()
-        repo.createPlaylistAndAddTrack(name, first)
-        if (trackIds.size > 1) {
-            delay(150L)
-            val created = libraryState.value.playlists.firstOrNull { it.name == name }
-            if (created != null) {
-                trackIds.drop(1).forEach { repo.addTrackToPlaylist(created.id, it) }
-            }
-        }
-        postNotice("Saved ${trackIds.size} tracks to \"$name\"")
+        val cleanName = name.trim()
+        if (cleanName.isBlank() || trackIds.isEmpty()) return@launch
+        val newId = repo.createPlaylist(cleanName)
+        repo.addTracksToPlaylist(newId, trackIds)
+        postNotice("Saved ${trackIds.size} tracks to \"$cleanName\"")
     }
 
     // Custom Offline Lyrics
@@ -420,11 +728,13 @@ class TakamuraViewModel(private val container: AppContainer) : ViewModel() {
     fun setEqBandLevel(bandIdx: Int, levelMb: Int) = fx.setBandLevel(bandIdx, levelMb)
     fun setBassBoost(strength: Int) = fx.setBassBoost(strength)
     fun setLoudnessGain(gainMb: Int) = fx.setLoudnessGain(gainMb)
+    fun setVirtualizer(strength: Int) = fx.setVirtualizer(strength)
     fun setReverbPreset(preset: ReverbPresetUi) = fx.setReverbPreset(preset)
     fun resetEqToFlat() {
         fx.applyPreset(0)
         fx.setBassBoost(0)
         fx.setLoudnessGain(0)
+        fx.setVirtualizer(0)
         fx.setReverbPreset(ReverbPresetUi.OFF)
         postNotice("Sound Studio reset to Flat")
     }
@@ -432,10 +742,10 @@ class TakamuraViewModel(private val container: AppContainer) : ViewModel() {
     // Preferences
     fun setAmoledBlack(enabled: Boolean) = viewModelScope.launch { repo.prefsRepo.setAmoledBlack(enabled) }
     fun setThemePreset(preset: ThemePreset) = viewModelScope.launch { repo.prefsRepo.setThemePreset(preset) }
-    fun setUiFontScale(scale: com.takamura.domain.model.UiFontScale) = viewModelScope.launch { repo.prefsRepo.setUiFontScale(scale) }
+    fun setUiFontScale(scale: UiFontScale) = viewModelScope.launch { repo.prefsRepo.setUiFontScale(scale) }
     fun setFluidShader(enabled: Boolean) = viewModelScope.launch { repo.prefsRepo.setFluidShader(enabled) }
     fun setWavySeekbar(enabled: Boolean) = viewModelScope.launch { repo.prefsRepo.setWavySeekbar(enabled) }
-    fun setScrubberStyle(style: com.takamura.domain.model.ScrubberStyle) = viewModelScope.launch { repo.prefsRepo.setScrubberStyle(style) }
+    fun setScrubberStyle(style: ScrubberStyle) = viewModelScope.launch { repo.prefsRepo.setScrubberStyle(style) }
     fun setDateHeadersEnabled(enabled: Boolean) = viewModelScope.launch { repo.prefsRepo.setDateHeadersEnabled(enabled) }
     fun setDefaultStageStyle(style: PlayerStageStyle) = viewModelScope.launch { repo.prefsRepo.setDefaultStageStyle(style) }
     fun setPitchLockedSpeed(enabled: Boolean) = viewModelScope.launch { repo.prefsRepo.setPitchLockedSpeed(enabled) }
@@ -444,6 +754,13 @@ class TakamuraViewModel(private val container: AppContainer) : ViewModel() {
     fun setSmoothFade(enabled: Boolean) = viewModelScope.launch { repo.prefsRepo.setSmoothFade(enabled) }
     fun setMinDurationSec(sec: Int) = viewModelScope.launch { repo.prefsRepo.setMinDurationSec(sec) }
     fun toggleExcludedFolder(path: String) = viewModelScope.launch { repo.prefsRepo.toggleExcludedFolder(path) }
+    fun setAudioBalance(balance: Float) = viewModelScope.launch { repo.prefsRepo.setAudioBalance(balance) }
+    fun setMonoDownmix(enabled: Boolean) = viewModelScope.launch { repo.prefsRepo.setMonoDownmix(enabled) }
+    fun setLiveFftEnabled(enabled: Boolean) = viewModelScope.launch { repo.prefsRepo.setLiveFftEnabled(enabled) }
+    fun setSleepFadeSec(sec: Int) = viewModelScope.launch { repo.prefsRepo.setSleepFadeSec(sec) }
+    fun setSleepShakeToExtend(enabled: Boolean) = viewModelScope.launch { repo.prefsRepo.setSleepShakeToExtend(enabled) }
+    fun setInsertAfterLastQueued(enabled: Boolean) = viewModelScope.launch { repo.prefsRepo.setInsertAfterLastQueued(enabled) }
+    fun setHolographicTiltEnabled(enabled: Boolean) = viewModelScope.launch { repo.prefsRepo.setHolographicTiltEnabled(enabled) }
 
     class Factory(private val container: AppContainer) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")

@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -34,12 +35,14 @@ import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -63,16 +66,28 @@ import com.takamura.ui.components.TrackRowItem
 import com.takamura.ui.components.bouncingClickable
 import com.takamura.ui.motion.FisheyeAlphaRail
 import com.takamura.ui.motion.RollingDigitText
-import com.takamura.ui.motion.StaggeredReveal
+import com.takamura.ui.motion.ScrollToTopCapsule
 import com.takamura.ui.theme.LocalTakamuraColors
 import com.takamura.ui.theme.TakamuraMonoFont
+import com.takamura.ui.theme.TakamuraTouch
 import kotlinx.coroutines.launch
 import kotlin.coroutines.cancellation.CancellationException
 
+private fun extractRootDirectory(path: String): String {
+    val cleaned = path
+        .replace('\\', '/')
+        .removePrefix("/storage/emulated/0/")
+        .removePrefix("/sdcard/")
+        .trim('/')
+    if (cleaned.isEmpty()) return "Root"
+    return cleaned.substringBefore('/').ifBlank { "Root" }
+}
+
 /**
- * Takamura v6.0 "SHIZUKA · 静" Direct Tracks & Folders Views:
+ * Takamura v8.0 "SHINRA · 森羅" Direct Tracks & Folders Views:
  * - Zero nested sub-tabs; directly displays Tracks or Folders based on top editorial rail
- * - Clean Sort Bottom Sheet, Fisheye magnifying A-Z rail, animateItem(), and long-press multi-select
+ * - Flat / By Root folder tree grouping toggle, Clean Sort Bottom Sheet, 36dp-cleared
+ *   Fisheye magnifying A-Z rail, native animateItem(), and long-press multi-select
  */
 @Composable
 fun SongsScreen(
@@ -95,6 +110,7 @@ fun SongsScreen(
 
     var showSortSheet by remember { mutableStateOf(false) }
     var openedFolder by remember { mutableStateOf<MusicFolder?>(null) }
+    var groupByRoot by rememberSaveable { mutableStateOf(false) }
     var backProgress by remember { mutableFloatStateOf(0f) }
 
     PredictiveBackHandler(enabled = showFolders && openedFolder != null) { progress ->
@@ -115,7 +131,7 @@ fun SongsScreen(
             val folderTracks = remember(folder.path, library.allTracks) {
                 library.allTracks.filter { it.folderPath == folder.path }
             }
-            androidx.compose.runtime.LaunchedEffect(folderTracks) {
+            LaunchedEffect(folderTracks) {
                 onVisibleTracksChanged(folderTracks)
             }
 
@@ -144,7 +160,7 @@ fun SongsScreen(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(44.dp)
+                                    .size(TakamuraTouch.min)
                                     .clip(CircleShape)
                                     .background(colors.surfaceElevated)
                                     .bouncingClickable { openedFolder = null },
@@ -167,7 +183,7 @@ fun SongsScreen(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Icon(Icons.Rounded.FolderOff, null, tint = colors.shuRed, modifier = Modifier.size(16.dp))
-                                Text("Hide Folder", color = colors.shuRed, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                Text("Hide Folder", color = colors.shuRed, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
                             }
                         }
 
@@ -187,7 +203,7 @@ fun SongsScreen(
                                     .padding(vertical = 11.dp),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text("Play Folder", color = colors.onPrimaryButton, fontSize = 13.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                                Text("Play Folder", color = colors.onPrimaryButton, fontSize = 13.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                             }
                             Box(
                                 modifier = Modifier
@@ -199,7 +215,7 @@ fun SongsScreen(
                                     .padding(vertical = 11.dp),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text("Shuffle", color = colors.textPrimary, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                Text("Shuffle", color = colors.textPrimary, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
                             }
                         }
                         HairlineDivider()
@@ -220,7 +236,8 @@ fun SongsScreen(
                         onMoreClick = { onTrackMore(track) },
                         onPlayNext = { onPlayNext(track) },
                         onToggleFavorite = { onToggleFavorite(track) },
-                        showDivider = idx < folderTracks.lastIndex
+                        showDivider = idx < folderTracks.lastIndex,
+                        modifier = Modifier.animateItem()
                     )
                 }
             }
@@ -233,56 +250,111 @@ fun SongsScreen(
                 Text("No audio folders found", color = colors.textMuted, fontSize = 14.sp)
             }
         } else {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 12.dp, bottom = bottomPadding),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                itemsIndexed(library.folders, key = { _, f -> f.path }) { idx, folder ->
-                    StaggeredReveal(index = idx, key = "folders_list") {
-                        SumiCard(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .bouncingClickable(scaleDown = 0.97f) { openedFolder = folder },
-                            shape = RoundedCornerShape(14.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                val rep = folder.representativeTrack
-                                if (rep != null) {
-                                    AlbumArtImage(
-                                        albumId = rep.albumId,
-                                        trackId = rep.id,
-                                        trackUri = rep.contentUri,
-                                        artworkUri = rep.artworkUri,
-                                        filePath = rep.filePath,
-                                        contentDescription = folder.name,
-                                        cornerRadius = 10.dp,
-                                        modifier = Modifier.size(48.dp)
-                                    )
-                                } else {
+            val groupedFolders = remember(library.folders) {
+                library.folders
+                    .groupBy { extractRootDirectory(it.path) }
+                    .entries
+                    .sortedBy { it.key.lowercase() }
+                    .map { (root, list) -> root to list.sortedBy { it.path.lowercase() } }
+            }
+
+            Column(modifier = Modifier.fillMaxSize()) {
+                // Compact Folder Utility Bar: Count + Flat / By Root Segmented Pill
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        RollingDigitText(
+                            text = library.folders.size.toString(),
+                            color = colors.textPrimary,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = if (library.folders.size == 1) "folder" else "folders",
+                            color = colors.textMuted,
+                            fontFamily = TakamuraMonoFont,
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(colors.surface)
+                            .border(0.7.dp, colors.hairline, CircleShape)
+                            .padding(3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        FolderModeSegment(
+                            label = "Flat",
+                            selected = !groupByRoot,
+                            onClick = { groupByRoot = false }
+                        )
+                        FolderModeSegment(
+                            label = "By Root",
+                            selected = groupByRoot,
+                            onClick = { groupByRoot = true }
+                        )
+                    }
+                }
+
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 2.dp, bottom = bottomPadding),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    if (groupByRoot) {
+                        groupedFolders.forEachIndexed { groupIdx, (rootDir, subFolders) ->
+                            item(key = "root_hdr_$rootDir") {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .animateItem()
+                                        .padding(top = if (groupIdx == 0) 2.dp else 10.dp, bottom = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                                ) {
                                     Box(
                                         modifier = Modifier
-                                            .size(48.dp)
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .background(colors.surfaceElevated),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(Icons.Rounded.Folder, null, tint = colors.accent, modifier = Modifier.size(22.dp))
-                                    }
+                                            .size(5.dp)
+                                            .clip(CircleShape)
+                                            .background(colors.accent)
+                                    )
+                                    Text(
+                                        text = "${rootDir.uppercase()} · ${subFolders.size}",
+                                        color = colors.textSecondary,
+                                        fontFamily = TakamuraMonoFont,
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        letterSpacing = 1.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
-                                Spacer(Modifier.width(12.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(folder.name, color = colors.textPrimary, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text(folder.path, color = colors.textMuted, fontFamily = TakamuraMonoFont, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                }
-                                Spacer(Modifier.width(8.dp))
-                                Text("${folder.trackCount}", color = colors.textSecondary, fontFamily = TakamuraMonoFont, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             }
+                            items(subFolders, key = { "grp_${it.path}" }) { folder ->
+                                FolderRowCard(
+                                    folder = folder,
+                                    onClick = { openedFolder = folder },
+                                    modifier = Modifier.animateItem()
+                                )
+                            }
+                        }
+                    } else {
+                        items(library.folders, key = { it.path }) { folder ->
+                            FolderRowCard(
+                                folder = folder,
+                                onClick = { openedFolder = folder },
+                                modifier = Modifier.animateItem()
+                            )
                         }
                     }
                 }
@@ -293,7 +365,7 @@ fun SongsScreen(
 
     // TRACKS VIEW
     val displayedTracks = library.filteredTracks
-    androidx.compose.runtime.LaunchedEffect(displayedTracks) {
+    LaunchedEffect(displayedTracks) {
         onVisibleTracksChanged(displayedTracks)
     }
 
@@ -391,7 +463,7 @@ fun SongsScreen(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(
-                        end = if (showAlphaRail) 26.dp else 0.dp,
+                        end = if (showAlphaRail) 36.dp else 0.dp,
                         bottom = bottomPadding
                     )
                 ) {
@@ -432,12 +504,12 @@ fun SongsScreen(
                 }
 
                 val showScrollTop by remember { derivedStateOf { listState.firstVisibleItemIndex > 8 } }
-                com.takamura.ui.motion.ScrollToTopCapsule(
+                ScrollToTopCapsule(
                     visible = showScrollTop,
                     onClick = { scope.launch { listState.animateScrollToItem(0) } },
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
-                        .padding(end = if (showAlphaRail) 38.dp else 18.dp, bottom = bottomPadding + 10.dp)
+                        .padding(end = if (showAlphaRail) 42.dp else 18.dp, bottom = bottomPadding + 10.dp)
                 )
             }
         }
@@ -483,6 +555,106 @@ fun SongsScreen(
                 }
                 Spacer(Modifier.height(10.dp))
             }
+        }
+    }
+}
+
+@Composable
+private fun FolderModeSegment(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    val colors = LocalTakamuraColors.current
+    Box(
+        modifier = Modifier
+            .heightIn(min = 30.dp)
+            .clip(CircleShape)
+            .background(if (selected) colors.primaryButton else colors.surface)
+            .bouncingClickable(scaleDown = 0.94f, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 5.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            color = if (selected) colors.onPrimaryButton else colors.textSecondary,
+            fontSize = 11.5.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            maxLines = 1,
+            softWrap = false
+        )
+    }
+}
+
+@Composable
+private fun FolderRowCard(
+    folder: MusicFolder,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalTakamuraColors.current
+    SumiCard(
+        modifier = modifier
+            .fillMaxWidth()
+            .bouncingClickable(scaleDown = 0.97f, onClick = onClick),
+        shape = RoundedCornerShape(14.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            val rep = folder.representativeTrack
+            if (rep != null) {
+                AlbumArtImage(
+                    albumId = rep.albumId,
+                    trackId = rep.id,
+                    trackUri = rep.contentUri,
+                    artworkUri = rep.artworkUri,
+                    filePath = rep.filePath,
+                    contentDescription = folder.name,
+                    cornerRadius = 10.dp,
+                    modifier = Modifier.size(48.dp)
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(colors.surfaceElevated),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Rounded.Folder, null, tint = colors.accent, modifier = Modifier.size(22.dp))
+                }
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = folder.name,
+                    color = colors.textPrimary,
+                    fontSize = 14.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = folder.path,
+                    color = colors.textMuted,
+                    fontFamily = TakamuraMonoFont,
+                    fontSize = 10.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = "${folder.trackCount}",
+                color = colors.textSecondary,
+                fontFamily = TakamuraMonoFont,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold
+            )
         }
     }
 }

@@ -34,10 +34,12 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -78,9 +80,11 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -88,6 +92,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.takamura.data.artwork.ArtworkEngine
 import com.takamura.domain.model.formatDuration
+import com.takamura.ui.motion.liquidGlassSurface
 import com.takamura.ui.theme.LocalArtworkEngine
 import com.takamura.ui.theme.LocalReducedMotion
 import com.takamura.ui.theme.LocalTakamuraColors
@@ -423,11 +428,11 @@ fun PrecisionWaveScrubber(
     val colors = LocalTakamuraColors.current
     val reducedMotion = LocalReducedMotion.current
     val view = LocalView.current
-    val density = LocalDensity.current
 
     var isScrubbing by remember { mutableStateOf(false) }
     var scrubFraction by remember { mutableFloatStateOf(0f) }
     var trackWidthPx by remember { mutableFloatStateOf(1f) }
+    var bubbleWidthPx by remember { mutableIntStateOf(0) }
     var lastHapticStep by remember { mutableIntStateOf(-1) }
 
     val safeDur = durationMs.coerceAtLeast(1L)
@@ -465,10 +470,9 @@ fun PrecisionWaveScrubber(
 
     val wavePath = remember { Path() }
 
-    Box(
+    Column(
         modifier = modifier
             .fillMaxWidth()
-            .height(TakamuraTouch.min)
             .pointerInput(durationMs) {
                 detectTapGestures { offset ->
                     val frac = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
@@ -501,33 +505,45 @@ fun PrecisionWaveScrubber(
                 )
             }
     ) {
-        if (isScrubbing) {
-            val previewMs = (scrubFraction * safeDur).toLong()
-            val xPx = (scrubFraction * trackWidthPx).roundToInt()
-            val bubbleOffsetX = (xPx - with(density) { 26.dp.roundToPx() })
-                .coerceIn(0, (trackWidthPx - with(density) { 54.dp.toPx() }).roundToInt().coerceAtLeast(0))
-            Box(
-                modifier = Modifier
-                    .offset { IntOffset(bubbleOffsetX, -with(density) { 6.dp.roundToPx() }) }
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(colors.primaryButton)
-                    .padding(horizontal = 8.dp, vertical = 2.5.dp)
-            ) {
-                Text(
-                    text = formatDuration(previewMs),
-                    color = colors.onPrimaryButton,
-                    fontSize = 11.sp,
-                    fontFamily = TakamuraMonoFont,
-                    fontWeight = FontWeight.Bold
-                )
+        // Dedicated top header lane: prevents negative-Y overlap & clips-free at LARGE font scale
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 24.dp),
+            contentAlignment = Alignment.CenterStart
+        ) {
+            if (isScrubbing) {
+                val previewMs = (scrubFraction * safeDur).toLong()
+                val xPx = (scrubFraction * trackWidthPx).roundToInt()
+                val maxBubbleX = (trackWidthPx.roundToInt() - bubbleWidthPx).coerceAtLeast(0)
+                val bubbleOffsetX = (xPx - bubbleWidthPx / 2).coerceIn(0, maxBubbleX)
+                Box(
+                    modifier = Modifier
+                        .offset { IntOffset(bubbleOffsetX, 0) }
+                        .wrapContentWidth(unbounded = false)
+                        .onSizeChanged { bubbleWidthPx = it.width }
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(colors.primaryButton)
+                        .padding(horizontal = 8.dp, vertical = 2.5.dp)
+                ) {
+                    Text(
+                        text = formatDuration(previewMs),
+                        color = colors.onPrimaryButton,
+                        fontSize = 11.sp,
+                        fontFamily = TakamuraMonoFont,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false,
+                        style = TextStyle(fontFeatureSettings = "tnum")
+                    )
+                }
             }
         }
 
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(32.dp)
-                .align(Alignment.BottomCenter)
+                .height(34.dp)
         ) {
             trackWidthPx = size.width.coerceAtLeast(1f)
             val cy = size.height / 2f
@@ -729,11 +745,13 @@ fun StudioRotaryKnob(
 ) {
     val colors = LocalTakamuraColors.current
     val view = LocalView.current
+    val fontScale = LocalDensity.current.fontScale.coerceIn(1f, 1.22f)
+    val knobDiameter = (114f * (1f + (fontScale - 1f) * 0.65f)).dp
     var lastHapticTick by remember { mutableIntStateOf(-1) }
 
     Box(
         modifier = modifier
-            .size(112.dp)
+            .size(knobDiameter)
             .pointerInput(Unit) {
                 detectDragGestures { change, _ ->
                     change.consume()
@@ -760,8 +778,8 @@ fun StudioRotaryKnob(
         contentAlignment = Alignment.Center
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val stroke = 4.5.dp.toPx()
-            val pad = 9.dp.toPx()
+            val stroke = 4.2.dp.toPx()
+            val pad = 7.dp.toPx()
             val arcSize = Size(size.width - pad * 2f, size.height - pad * 2f)
             val topLeft = Offset(pad, pad)
 
@@ -785,22 +803,31 @@ fun StudioRotaryKnob(
                     style = Stroke(width = stroke, cap = StrokeCap.Round)
                 )
             }
-            drawCircle(color = colors.surfaceElevated, radius = size.minDimension * 0.30f)
-            drawCircle(color = colors.hairline, radius = size.minDimension * 0.30f, style = Stroke(width = 0.7.dp.toPx()))
+            val innerDialRadius = size.minDimension * 0.36f
+            drawCircle(color = colors.surfaceElevated, radius = innerDialRadius)
+            drawCircle(color = colors.hairline, radius = innerDialRadius, style = Stroke(width = 0.7.dp.toPx()))
         }
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(
+            modifier = Modifier.padding(horizontal = 14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
             Text(
                 text = valueText,
                 color = colors.textPrimary,
                 fontFamily = TakamuraMonoFont,
-                fontSize = 12.5.sp,
-                fontWeight = FontWeight.Bold
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                softWrap = false,
+                style = TextStyle(fontFeatureSettings = "tnum")
             )
             Text(
                 text = label,
                 color = colors.textMuted,
                 fontFamily = TakamuraMonoFont,
-                fontSize = 10.sp
+                fontSize = 9.5.sp,
+                maxLines = 1,
+                softWrap = false
             )
         }
     }
@@ -814,21 +841,33 @@ fun TakamuraBottomSheet(
 ) {
     val colors = LocalTakamuraColors.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetShape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = colors.sheetBackground,
         contentColor = colors.textPrimary,
-        shape = RoundedCornerShape(topStart = TakamuraRadius.sheet, topEnd = TakamuraRadius.sheet),
+        shape = sheetShape,
         dragHandle = {
             Box(
                 modifier = Modifier
-                    .padding(top = 12.dp, bottom = 8.dp)
-                    .width(36.dp)
-                    .height(4.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(colors.trackRail)
-            )
+                    .fillMaxWidth()
+                    .clip(sheetShape)
+                    .liquidGlassSurface(
+                        cornerRadius = 24.dp,
+                        refractionStrength = 0.45f
+                    )
+                    .padding(top = 12.dp, bottom = 10.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(36.dp)
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(colors.trackRail)
+                )
+            }
         },
         content = content
     )

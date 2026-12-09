@@ -22,6 +22,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 
 class ArtworkEngine(private val context: Context) {
 
@@ -43,7 +44,9 @@ class ArtworkEngine(private val context: Context) {
     }
 
     private val paletteCache = LruCache<Long, ArtworkPalette>(96)
-    private val knownMissingArt = ConcurrentHashMap<Long, Boolean>()
+    private val knownMissingArt = ConcurrentHashMap<Pair<Long, Long>, Boolean>()
+    private val knownMissingByTrack = ConcurrentHashMap<Long, Boolean>()
+    private val diskWriteCounter = AtomicInteger(0)
 
     // Cap parallel decode jobs to 4 so 120Hz scrolling stays silky on Helio G99-Ultra
     private val decodeSemaphore = Semaphore(4)
@@ -53,10 +56,14 @@ class ArtworkEngine(private val context: Context) {
         return memoryCache.get(key)
     }
 
-    fun isKnownMissing(keyId: Long): Boolean = knownMissingArt[keyId] == true
+    fun isKnownMissing(keyId: Long): Boolean = knownMissingByTrack[keyId] == true
+
+    fun isKnownMissing(albumId: Long, trackId: Long): Boolean =
+        knownMissingArt[albumId to trackId] == true
 
     fun clearMissingCache() {
         knownMissingArt.clear()
+        knownMissingByTrack.clear()
     }
 
     /**
@@ -88,8 +95,8 @@ class ArtworkEngine(private val context: Context) {
         filePath: String = "",
         bucket: Bucket = Bucket.THUMB
     ): ImageBitmap? {
-        val identityId = if (albumId > 0L) albumId else trackId
-        if (identityId != 0L && knownMissingArt[identityId] == true) return null
+        val missingKey = albumId to trackId
+        if ((albumId != 0L || trackId != 0L) && knownMissingArt[missingKey] == true) return null
 
         val key = cacheKey(albumId, trackId, bucket)
         memoryCache.get(key)?.let { return it }
@@ -122,8 +129,12 @@ class ArtworkEngine(private val context: Context) {
                 )
 
                 val finalBitmap = if (rawDecoded != null && bucket == Bucket.ATMOSPHERE) {
-                    withContext(Dispatchers.Default) {
-                        createPreBlurredAtmosphere(rawDecoded, targetSize = 72, radius = 7)
+                    try {
+                        withContext(Dispatchers.Default) {
+                            createPreBlurredAtmosphere(rawDecoded, targetSize = 72, radius = 7)
+                        }
+                    } finally {
+                        if (!rawDecoded.isRecycled) rawDecoded.recycle()
                     }
                 } else {
                     rawDecoded
@@ -131,7 +142,8 @@ class ArtworkEngine(private val context: Context) {
 
                 if (finalBitmap != null) {
                     runCatching {
-                        FileOutputStream(diskFile).use { out ->
+                        val tmpFile = File(diskDir, "$key.webp.tmp")
+                        FileOutputStream(tmpFile).use { out ->
                             val fmt = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                                 Bitmap.CompressFormat.WEBP_LOSSY
                             } else {
@@ -139,14 +151,24 @@ class ArtworkEngine(private val context: Context) {
                                 Bitmap.CompressFormat.WEBP
                             }
                             finalBitmap.compress(fmt, if (bucket == Bucket.HERO) 88 else 82, out)
+                            out.flush()
                         }
-                        pruneDiskCacheIfOversized()
+                        if (!tmpFile.renameTo(diskFile)) {
+                            runCatching { tmpFile.copyTo(diskFile, overwrite = true) }
+                            runCatching { tmpFile.delete() }
+                        }
+                        if (diskWriteCounter.incrementAndGet() % 25 == 0) {
+                            pruneDiskCacheIfOversized()
+                        }
                     }
                     val img = finalBitmap.asImageBitmap()
                     memoryCache.put(key, img)
                     img
                 } else {
-                    if (identityId != 0L) knownMissingArt[identityId] = true
+                    if (albumId != 0L || trackId != 0L) {
+                        knownMissingArt[missingKey] = true
+                        if (trackId > 0L) knownMissingByTrack[trackId] = true
+                    }
                     null
                 }
             }
@@ -380,7 +402,13 @@ class ArtworkEngine(private val context: Context) {
 
     private fun ensureSoftwareBitmap(bmp: Bitmap): Bitmap {
         return if (bmp.config == Bitmap.Config.HARDWARE) {
-            bmp.copy(Bitmap.Config.ARGB_8888, false) ?: bmp
+            val copy = bmp.copy(Bitmap.Config.ARGB_8888, false)
+            if (copy != null) {
+                if (!bmp.isRecycled) bmp.recycle()
+                copy
+            } else {
+                bmp
+            }
         } else {
             bmp
         }

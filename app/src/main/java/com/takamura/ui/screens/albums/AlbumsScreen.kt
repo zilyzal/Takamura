@@ -31,7 +31,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -43,6 +43,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DriveFileRenameOutline
 import androidx.compose.material.icons.rounded.FileDownload
+import androidx.compose.material.icons.rounded.FileOpen
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.Icon
@@ -81,10 +82,10 @@ import com.takamura.ui.components.HairlineDivider
 import com.takamura.ui.components.TakamuraBottomSheet
 import com.takamura.ui.components.TrackRowItem
 import com.takamura.ui.components.bouncingClickable
-import com.takamura.ui.motion.StaggeredReveal
 import com.takamura.ui.theme.LocalReducedMotion
 import com.takamura.ui.theme.LocalTakamuraColors
 import com.takamura.ui.theme.TakamuraMonoFont
+import com.takamura.ui.theme.TakamuraTouch
 import kotlin.coroutines.cancellation.CancellationException
 
 enum class CrateMode {
@@ -99,9 +100,17 @@ private sealed interface CrateDetail {
     data class PlaylistView(val playlistId: Long) : CrateDetail
 }
 
+private data class SmartMixItem(
+    val key: String,
+    val title: String,
+    val jpLabel: String,
+    val tracks: List<Track>
+)
+
 /**
- * Takamura v6.0 "SHIZUKA · 静" Direct Visual Collections (Albums / Artists / Playlists):
+ * Takamura v8.0 "SHINRA · 森羅" Direct Visual Collections (Albums / Artists / Playlists):
  * - Zero double-nested tab bars; fluid heights everywhere; shared-element Album fly-out into Parallax Hero
+ * - 8 dynamic offline Smart Mixes (incl. Decade Mixes), .m3u8 import, responsive Artist grid, 2/3/4 collage art
  */
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
@@ -117,7 +126,8 @@ fun AlbumsScreen(
     onCreatePlaylist: (String) -> Unit,
     onRenamePlaylist: (Long, String) -> Unit,
     onDeletePlaylist: (Long) -> Unit,
-    onExportPlaylistM3u: (String, List<Track>) -> Unit
+    onExportPlaylistM3u: (String, List<Track>) -> Unit,
+    onImportPlaylistM3u: (() -> Unit)? = null
 ) {
     val colors = LocalTakamuraColors.current
     var detail by remember(mode) { mutableStateOf<CrateDetail?>(null) }
@@ -155,52 +165,51 @@ fun AlbumsScreen(
                                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                                     verticalArrangement = Arrangement.spacedBy(18.dp)
                                 ) {
-                                    itemsIndexed(library.albums, key = { _, a -> a.id }) { idx, album ->
-                                        StaggeredReveal(index = idx, key = "album_grid") {
-                                            Column(
+                                    items(library.albums, key = { it.id }) { album ->
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .animateItem()
+                                                .bouncingClickable(scaleDown = 0.96f) {
+                                                    detail = CrateDetail.AlbumView(album)
+                                                }
+                                        ) {
+                                            Box(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
-                                                    .bouncingClickable(scaleDown = 0.96f) {
-                                                        detail = CrateDetail.AlbumView(album)
-                                                    }
-                                            ) {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .aspectRatio(1f)
-                                                        .sharedElement(
-                                                            sharedContentState = rememberSharedContentState(key = "album_art_${album.id}"),
-                                                            animatedVisibilityScope = detailVisibilityScope
-                                                        )
-                                                ) {
-                                                    AlbumArtImage(
-                                                        albumId = album.id,
-                                                        trackUri = album.representativeTrackUri,
-                                                        artworkUri = album.artworkUri,
-                                                        filePath = album.representativeFilePath,
-                                                        contentDescription = album.name,
-                                                        heroQuality = true,
-                                                        cornerRadius = 14.dp,
-                                                        modifier = Modifier.fillMaxSize()
+                                                    .aspectRatio(1f)
+                                                    .sharedElement(
+                                                        sharedContentState = rememberSharedContentState(key = "album_art_${album.id}"),
+                                                        animatedVisibilityScope = detailVisibilityScope
                                                     )
-                                                }
-                                                Spacer(Modifier.height(8.dp))
-                                                Text(
-                                                    text = album.name,
-                                                    color = colors.textPrimary,
-                                                    fontSize = 14.sp,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                                Text(
-                                                    text = album.artist,
-                                                    color = colors.textSecondary,
-                                                    fontSize = 12.sp,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
+                                            ) {
+                                                AlbumArtImage(
+                                                    albumId = album.id,
+                                                    trackUri = album.representativeTrackUri,
+                                                    artworkUri = album.artworkUri,
+                                                    filePath = album.representativeFilePath,
+                                                    contentDescription = album.name,
+                                                    heroQuality = true,
+                                                    cornerRadius = 14.dp,
+                                                    modifier = Modifier.fillMaxSize()
                                                 )
                                             }
+                                            Spacer(Modifier.height(8.dp))
+                                            Text(
+                                                text = album.name,
+                                                color = colors.textPrimary,
+                                                fontSize = 14.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = album.artist,
+                                                color = colors.textSecondary,
+                                                fontSize = 12.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
                                         }
                                     }
                                 }
@@ -212,53 +221,53 @@ fun AlbumsScreen(
                                 EmptyCrateState("No Artists Found", "Artists are indexed from your track tags.")
                             } else {
                                 LazyVerticalGrid(
-                                    columns = GridCells.Fixed(3),
+                                    columns = GridCells.Adaptive(minSize = 108.dp),
                                     modifier = Modifier.fillMaxSize(),
                                     contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 16.dp, bottom = bottomPadding),
                                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                                     verticalArrangement = Arrangement.spacedBy(18.dp)
                                 ) {
-                                    itemsIndexed(library.artists, key = { _, a -> a.name }) { idx, artist ->
-                                        StaggeredReveal(index = idx, key = "artist_grid") {
-                                            Column(
+                                    items(library.artists, key = { it.name }) { artist ->
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .animateItem()
+                                                .bouncingClickable(scaleDown = 0.95f) {
+                                                    detail = CrateDetail.ArtistView(artist)
+                                                },
+                                            horizontalAlignment = Alignment.CenterHorizontally
+                                        ) {
+                                            val rep = artist.representativeTrack
+                                            AlbumArtImage(
+                                                albumId = rep?.albumId ?: 0L,
+                                                trackId = rep?.id ?: 0L,
+                                                trackUri = rep?.contentUri,
+                                                artworkUri = artist.artworkUri,
+                                                filePath = rep?.filePath ?: "",
+                                                contentDescription = artist.name,
+                                                shape = CircleShape,
                                                 modifier = Modifier
                                                     .fillMaxWidth()
-                                                    .bouncingClickable(scaleDown = 0.95f) {
-                                                        detail = CrateDetail.ArtistView(artist)
-                                                    },
-                                                horizontalAlignment = Alignment.CenterHorizontally
-                                            ) {
-                                                val rep = artist.representativeTrack
-                                                AlbumArtImage(
-                                                    albumId = rep?.albumId ?: 0L,
-                                                    trackId = rep?.id ?: 0L,
-                                                    trackUri = rep?.contentUri,
-                                                    artworkUri = artist.artworkUri,
-                                                    filePath = rep?.filePath ?: "",
-                                                    contentDescription = artist.name,
-                                                    shape = CircleShape,
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .aspectRatio(1f)
-                                                )
-                                                Spacer(Modifier.height(7.dp))
-                                                Text(
-                                                    text = artist.name,
-                                                    color = colors.textPrimary,
-                                                    fontSize = 12.5.sp,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                    textAlign = TextAlign.Center
-                                                )
-                                                Text(
-                                                    text = "${artist.trackCount} tracks",
-                                                    color = colors.textMuted,
-                                                    fontFamily = TakamuraMonoFont,
-                                                    fontSize = 10.sp,
-                                                    maxLines = 1
-                                                )
-                                            }
+                                                    .aspectRatio(1f)
+                                            )
+                                            Spacer(Modifier.height(7.dp))
+                                            Text(
+                                                text = artist.name,
+                                                color = colors.textPrimary,
+                                                fontSize = 12.5.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                textAlign = TextAlign.Center
+                                            )
+                                            Text(
+                                                text = "${artist.trackCount} tracks",
+                                                color = colors.textMuted,
+                                                fontFamily = TakamuraMonoFont,
+                                                fontSize = 10.sp,
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
                                         }
                                     }
                                 }
@@ -266,13 +275,44 @@ fun AlbumsScreen(
                         }
 
                         CrateMode.PLAYLISTS -> {
-                            val smartCrates = remember(library.mostPlayed, library.forgottenGems, library.recentlyPlayed, library.losslessTracks) {
-                                listOf(
-                                    Triple("Most Played", "最多", library.mostPlayed),
-                                    Triple("Forgotten Gems", "未聴", library.forgottenGems),
-                                    Triple("Recently Played", "履歴", library.recentlyPlayed),
-                                    Triple("Lossless Hi-Res", "高音質", library.losslessTracks)
-                                ).filter { it.third.isNotEmpty() }
+                            val smartCrates = remember(
+                                library.mostPlayed,
+                                library.forgottenGems,
+                                library.recentlyPlayed,
+                                library.losslessTracks,
+                                library.hiResVault,
+                                library.shortBursts,
+                                library.longJourneys,
+                                library.decadeMixes
+                            ) {
+                                buildList {
+                                    if (library.mostPlayed.isNotEmpty()) {
+                                        add(SmartMixItem("most_played", "Most Played", "最多", library.mostPlayed))
+                                    }
+                                    if (library.forgottenGems.isNotEmpty()) {
+                                        add(SmartMixItem("forgotten_gems", "Forgotten Gems", "未聴", library.forgottenGems))
+                                    }
+                                    if (library.recentlyPlayed.isNotEmpty()) {
+                                        add(SmartMixItem("recently_played", "Recently Played", "履歴", library.recentlyPlayed))
+                                    }
+                                    if (library.losslessTracks.isNotEmpty()) {
+                                        add(SmartMixItem("lossless_hires", "Lossless Hi-Res", "高音質", library.losslessTracks))
+                                    }
+                                    if (library.hiResVault.isNotEmpty()) {
+                                        add(SmartMixItem("hires_vault", "Hi-Res Vault", "精選", library.hiResVault))
+                                    }
+                                    if (library.shortBursts.isNotEmpty()) {
+                                        add(SmartMixItem("short_bursts", "Short Bursts", "短編", library.shortBursts))
+                                    }
+                                    if (library.longJourneys.isNotEmpty()) {
+                                        add(SmartMixItem("long_journeys", "Long Journeys", "長編", library.longJourneys))
+                                    }
+                                    library.decadeMixes.forEach { (decade, tracks) ->
+                                        if (tracks.isNotEmpty()) {
+                                            add(SmartMixItem("decade_$decade", "$decade Mix", "年代", tracks))
+                                        }
+                                    }
+                                }
                             }
 
                             Column(modifier = Modifier.fillMaxSize()) {
@@ -281,14 +321,14 @@ fun AlbumsScreen(
                                         contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
                                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                                     ) {
-                                        items(smartCrates, key = { it.first }) { (title, jp, list) ->
+                                        items(smartCrates, key = { it.key }) { mix ->
                                             Row(
                                                 modifier = Modifier
                                                     .clip(RoundedCornerShape(14.dp))
                                                     .background(colors.surface)
                                                     .border(0.7.dp, colors.hairline, RoundedCornerShape(14.dp))
                                                     .bouncingClickable(scaleDown = 0.95f) {
-                                                        onPlayTracks(list, 0, false)
+                                                        onPlayTracks(mix.tracks, 0, false)
                                                     }
                                                     .padding(horizontal = 14.dp, vertical = 10.dp),
                                                 verticalAlignment = Alignment.CenterVertically,
@@ -304,8 +344,22 @@ fun AlbumsScreen(
                                                     Icon(Icons.Rounded.PlayArrow, null, tint = colors.accent, modifier = Modifier.size(18.dp))
                                                 }
                                                 Column {
-                                                    Text(title, color = colors.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                                                    Text("$jp · ${list.size} tracks", color = colors.textMuted, fontFamily = TakamuraMonoFont, fontSize = 10.sp, maxLines = 1)
+                                                    Text(
+                                                        text = mix.title,
+                                                        color = colors.textPrimary,
+                                                        fontSize = 13.sp,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        maxLines = 1,
+                                                        softWrap = false
+                                                    )
+                                                    Text(
+                                                        text = "${mix.jpLabel} · ${mix.tracks.size} tracks",
+                                                        color = colors.textMuted,
+                                                        fontFamily = TakamuraMonoFont,
+                                                        fontSize = 10.sp,
+                                                        maxLines = 1,
+                                                        softWrap = false
+                                                    )
                                                 }
                                             }
                                         }
@@ -316,27 +370,62 @@ fun AlbumsScreen(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(horizontal = 18.dp, vertical = 6.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
                                         text = "${library.playlists.size} playlists",
                                         color = colors.textMuted,
                                         fontFamily = TakamuraMonoFont,
-                                        fontSize = 11.sp
+                                        fontSize = 11.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
                                     )
+
+                                    if (onImportPlaylistM3u != null) {
+                                        Row(
+                                            modifier = Modifier
+                                                .heightIn(min = 42.dp)
+                                                .clip(CircleShape)
+                                                .background(colors.surface)
+                                                .border(0.7.dp, colors.hairline, CircleShape)
+                                                .bouncingClickable(scaleDown = 0.94f, onClick = onImportPlaylistM3u)
+                                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                        ) {
+                                            Icon(Icons.Rounded.FileOpen, "Import M3U", tint = colors.accent, modifier = Modifier.size(15.dp))
+                                            Text(
+                                                text = "Import .m3u",
+                                                color = colors.textPrimary,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                        }
+                                    }
+
                                     Row(
                                         modifier = Modifier
-                                            .heightIn(min = 36.dp)
+                                            .heightIn(min = 42.dp)
                                             .clip(CircleShape)
                                             .background(colors.primaryButton)
-                                            .bouncingClickable { showCreatePlaylistSheet = true }
-                                            .padding(horizontal = 14.dp, vertical = 7.dp),
+                                            .bouncingClickable(scaleDown = 0.94f) { showCreatePlaylistSheet = true }
+                                            .padding(horizontal = 13.dp, vertical = 8.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(5.dp)
                                     ) {
                                         Icon(Icons.Rounded.Add, null, tint = colors.onPrimaryButton, modifier = Modifier.size(16.dp))
-                                        Text("New Playlist", color = colors.onPrimaryButton, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                                        Text(
+                                            text = "New Playlist",
+                                            color = colors.onPrimaryButton,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
                                     }
                                 }
 
@@ -351,41 +440,40 @@ fun AlbumsScreen(
                                         horizontalArrangement = Arrangement.spacedBy(14.dp),
                                         verticalArrangement = Arrangement.spacedBy(18.dp)
                                     ) {
-                                        itemsIndexed(library.playlists, key = { _, p -> p.id }) { idx, pl ->
+                                        items(library.playlists, key = { it.id }) { pl ->
                                             val mosaicTracks = remember(pl.trackIds, trackById) {
                                                 pl.trackIds.mapNotNull { trackById[it] }.distinctBy { it.albumId }.take(4)
                                             }
-                                            StaggeredReveal(index = idx, key = "playlist_grid") {
-                                                Column(
+                                            Column(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .animateItem()
+                                                    .bouncingClickable(scaleDown = 0.96f) {
+                                                        detail = CrateDetail.PlaylistView(pl.id)
+                                                    }
+                                            ) {
+                                                PlaylistMosaicArt(
+                                                    tracks = mosaicTracks,
+                                                    fallbackTitle = pl.name,
                                                     modifier = Modifier
                                                         .fillMaxWidth()
-                                                        .bouncingClickable(scaleDown = 0.96f) {
-                                                            detail = CrateDetail.PlaylistView(pl.id)
-                                                        }
-                                                ) {
-                                                    PlaylistMosaicArt(
-                                                        tracks = mosaicTracks,
-                                                        fallbackTitle = pl.name,
-                                                        modifier = Modifier
-                                                            .fillMaxWidth()
-                                                            .aspectRatio(1f)
-                                                    )
-                                                    Spacer(Modifier.height(8.dp))
-                                                    Text(
-                                                        text = pl.name,
-                                                        color = colors.textPrimary,
-                                                        fontSize = 14.sp,
-                                                        fontWeight = FontWeight.SemiBold,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis
-                                                    )
-                                                    Text(
-                                                        text = "${pl.trackIds.size} tracks",
-                                                        color = colors.textMuted,
-                                                        fontFamily = TakamuraMonoFont,
-                                                        fontSize = 11.sp
-                                                    )
-                                                }
+                                                        .aspectRatio(1f)
+                                                )
+                                                Spacer(Modifier.height(8.dp))
+                                                Text(
+                                                    text = pl.name,
+                                                    color = colors.textPrimary,
+                                                    fontSize = 14.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Text(
+                                                    text = "${pl.trackIds.size} tracks",
+                                                    color = colors.textMuted,
+                                                    fontFamily = TakamuraMonoFont,
+                                                    fontSize = 11.sp
+                                                )
                                             }
                                         }
                                         item(span = { GridItemSpan(2) }) { Spacer(Modifier.height(6.dp)) }
@@ -548,7 +636,7 @@ private fun ParallaxAlbumDetailView(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(44.dp)
+                            .size(TakamuraTouch.min)
                             .clip(CircleShape)
                             .background(colors.surfaceElevated)
                             .bouncingClickable(onClick = onBack),
@@ -631,7 +719,7 @@ private fun ParallaxAlbumDetailView(
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Icon(Icons.Rounded.PlayArrow, null, tint = colors.onPrimaryButton, modifier = Modifier.size(20.dp))
-                            Text("Play", color = colors.onPrimaryButton, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                            Text("Play", color = colors.onPrimaryButton, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                         }
                     }
 
@@ -647,7 +735,7 @@ private fun ParallaxAlbumDetailView(
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Icon(Icons.Rounded.Shuffle, null, tint = colors.textPrimary, modifier = Modifier.size(18.dp))
-                            Text("Shuffle", color = colors.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                            Text("Shuffle", color = colors.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
                         }
                     }
                 }
@@ -668,7 +756,8 @@ private fun ParallaxAlbumDetailView(
                 onMoreClick = { onTrackMore(track) },
                 onPlayNext = { onPlayNext(track) },
                 onToggleFavorite = { onToggleFavorite(track) },
-                showDivider = idx < tracks.lastIndex
+                showDivider = idx < tracks.lastIndex,
+                modifier = Modifier.animateItem()
             )
         }
     }
@@ -711,7 +800,7 @@ private fun ArtistDetailView(
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Box(
                         modifier = Modifier
-                            .size(44.dp)
+                            .size(TakamuraTouch.min)
                             .clip(CircleShape)
                             .background(colors.surfaceElevated)
                             .bouncingClickable(onClick = onBack),
@@ -746,7 +835,7 @@ private fun ArtistDetailView(
                         .padding(vertical = 11.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text("Shuffle Artist", color = colors.onPrimaryButton, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                    Text("Shuffle Artist", color = colors.onPrimaryButton, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                 }
             }
         }
@@ -800,7 +889,8 @@ private fun ArtistDetailView(
                 onMoreClick = { onTrackMore(track) },
                 onPlayNext = { onPlayNext(track) },
                 onToggleFavorite = { onToggleFavorite(track) },
-                showDivider = idx < tracks.lastIndex
+                showDivider = idx < tracks.lastIndex,
+                modifier = Modifier.animateItem()
             )
         }
     }
@@ -824,6 +914,7 @@ private fun PlaylistDetailView(
 ) {
     val colors = LocalTakamuraColors.current
     var showRenameSheet by remember { mutableStateOf(false) }
+    var showDeleteConfirmSheet by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = Modifier
@@ -850,7 +941,7 @@ private fun PlaylistDetailView(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(44.dp)
+                            .size(TakamuraTouch.min)
                             .clip(CircleShape)
                             .background(colors.surfaceElevated)
                             .bouncingClickable(onClick = onBack),
@@ -862,7 +953,7 @@ private fun PlaylistDetailView(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Box(
                             modifier = Modifier
-                                .size(42.dp)
+                                .size(44.dp)
                                 .clip(CircleShape)
                                 .background(colors.surfaceElevated)
                                 .bouncingClickable { showRenameSheet = true },
@@ -872,7 +963,7 @@ private fun PlaylistDetailView(
                         }
                         Box(
                             modifier = Modifier
-                                .size(42.dp)
+                                .size(44.dp)
                                 .clip(CircleShape)
                                 .background(colors.surfaceElevated)
                                 .bouncingClickable(onClick = onExportM3u),
@@ -882,10 +973,10 @@ private fun PlaylistDetailView(
                         }
                         Box(
                             modifier = Modifier
-                                .size(42.dp)
+                                .size(44.dp)
                                 .clip(CircleShape)
                                 .background(colors.surfaceElevated)
-                                .bouncingClickable(onClick = onDelete),
+                                .bouncingClickable { showDeleteConfirmSheet = true },
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(Icons.Rounded.DeleteOutline, "Delete", tint = colors.shuRed, modifier = Modifier.size(19.dp))
@@ -909,7 +1000,7 @@ private fun PlaylistDetailView(
                             .padding(vertical = 11.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text("Play All", color = colors.onPrimaryButton, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                        Text("Play All", color = colors.onPrimaryButton, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                     }
                     Box(
                         modifier = Modifier
@@ -921,7 +1012,7 @@ private fun PlaylistDetailView(
                             .padding(vertical = 11.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text("Shuffle", color = colors.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        Text("Shuffle", color = colors.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
                     }
                 }
                 HairlineDivider()
@@ -942,7 +1033,8 @@ private fun PlaylistDetailView(
                     onMoreClick = { onTrackMore(track) },
                     onPlayNext = { onPlayNext(track) },
                     onToggleFavorite = { onToggleFavorite(track) },
-                    showDivider = idx < tracks.lastIndex
+                    showDivider = idx < tracks.lastIndex,
+                    modifier = Modifier.animateItem()
                 )
             }
         }
@@ -959,6 +1051,80 @@ private fun PlaylistDetailView(
                 showRenameSheet = false
             }
         )
+    }
+
+    if (showDeleteConfirmSheet) {
+        TakamuraBottomSheet(onDismiss = { showDeleteConfirmSheet = false }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "Delete Playlist?",
+                        color = colors.textPrimary,
+                        fontSize = 19.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "\"${playlist.name}\" will be removed from your playlists. Your local audio files will remain untouched.",
+                        color = colors.textSecondary,
+                        fontSize = 13.5.sp
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(colors.surfaceElevated)
+                            .bouncingClickable { showDeleteConfirmSheet = false }
+                            .padding(vertical = 12.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Cancel",
+                            color = colors.textPrimary,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(colors.shuRed)
+                            .bouncingClickable {
+                                showDeleteConfirmSheet = false
+                                onDelete()
+                            }
+                            .padding(vertical = 12.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Delete",
+                            color = Color.White,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+            }
+        }
     }
 }
 
@@ -986,6 +1152,21 @@ private fun PlaylistMosaicArt(
                         MosaicCell(tracks[2], Modifier.weight(1f).fillMaxHeight())
                         MosaicCell(tracks[3], Modifier.weight(1f).fillMaxHeight())
                     }
+                }
+            }
+            tracks.size == 3 -> {
+                Row(modifier = Modifier.fillMaxSize()) {
+                    MosaicCell(tracks[0], Modifier.weight(1f).fillMaxHeight())
+                    Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                        MosaicCell(tracks[1], Modifier.weight(1f).fillMaxWidth())
+                        MosaicCell(tracks[2], Modifier.weight(1f).fillMaxWidth())
+                    }
+                }
+            }
+            tracks.size == 2 -> {
+                Row(modifier = Modifier.fillMaxSize()) {
+                    MosaicCell(tracks[0], Modifier.weight(1f).fillMaxHeight())
+                    MosaicCell(tracks[1], Modifier.weight(1f).fillMaxHeight())
                 }
             }
             tracks.isNotEmpty() -> {

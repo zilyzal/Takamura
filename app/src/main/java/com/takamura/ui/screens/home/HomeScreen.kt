@@ -18,16 +18,19 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -41,9 +44,11 @@ import androidx.compose.ui.unit.sp
 import com.takamura.domain.model.PlaybackMetaState
 import com.takamura.domain.model.Track
 import com.takamura.ui.LibraryUiState
+import com.takamura.ui.components.HairlineDivider
 import com.takamura.ui.components.TrackRowItem
 import com.takamura.ui.components.bouncingClickable
 import com.takamura.ui.motion.RollingDigitText
+import com.takamura.ui.motion.ScrollToTopCapsule
 import com.takamura.ui.theme.LocalTakamuraColors
 import com.takamura.ui.theme.TakamuraMonoFont
 import kotlinx.coroutines.launch
@@ -55,11 +60,22 @@ private enum class LatestFeedFilter(val label: String) {
     LOSSLESS("Lossless")
 }
 
+private data class IndexedFeedTrack(
+    val track: Track,
+    val playIndex: Int
+)
+
+private data class DateBucketSection(
+    val label: String,
+    val tracks: List<IndexedFeedTrack>
+)
+
 /**
- * Takamura v6.0 "SHIZUKA · 静" Clean Latest-First Main Page:
+ * Takamura v8.0 "SHINRA · 森羅" Clean Latest-First Main Page:
  * - Zero top carousel / bento / banner clutter!
  * - Opens immediately to your clean, breathable Latest songs list with 1-line filter pills,
- *   smooth animateItem() transitions, dual elastic swipes, and long-press multi-select.
+ *   editorial Pinned Tracks section, standalone keyed date headers, smooth animateItem()
+ *   transitions, dual elastic swipes, and long-press multi-select.
  */
 @Composable
 fun HomeScreen(
@@ -90,16 +106,33 @@ fun HomeScreen(
         }
     }
 
-    // Precompute date bucket label per index only when in Latest filter + enabled
-    val bucketLabels = remember(displayedTracks, activeFilter, dateHeadersEnabled) {
-        if (!dateHeadersEnabled || activeFilter != LatestFeedFilter.LATEST) {
-            emptyMap<Int, String>()
+    val pinnedTracks = remember(activeFilter, library.pinnedTracks) {
+        if (activeFilter == LatestFeedFilter.LATEST) library.pinnedTracks else emptyList()
+    }
+
+    val feedTracks = remember(displayedTracks, pinnedTracks) {
+        if (pinnedTracks.isEmpty()) {
+            displayedTracks
+        } else {
+            val pinnedIds = pinnedTracks.map { it.id }.toSet()
+            displayedTracks.filterNot { it.id in pinnedIds }
+        }
+    }
+
+    val fullOrderedTracks = remember(pinnedTracks, feedTracks) {
+        if (pinnedTracks.isEmpty()) feedTracks else pinnedTracks + feedTracks
+    }
+
+    // Group Latest feed tracks into standalone keyed date sections when enabled
+    val dateSections = remember(feedTracks, pinnedTracks.size, activeFilter, dateHeadersEnabled) {
+        if (!dateHeadersEnabled || activeFilter != LatestFeedFilter.LATEST || feedTracks.isEmpty()) {
+            emptyList()
         } else {
             val nowSec = System.currentTimeMillis() / 1000L
             val daySec = 86_400L
-            var lastBucket = ""
-            val map = HashMap<Int, String>()
-            displayedTracks.forEachIndexed { idx, t ->
+            val orderedBuckets = LinkedHashMap<String, MutableList<IndexedFeedTrack>>()
+            val baseOffset = pinnedTracks.size
+            feedTracks.forEachIndexed { idx, t ->
                 val ageSec = (nowSec - t.dateAddedSec).coerceAtLeast(0L)
                 val bucket = when {
                     t.dateAddedSec <= 0L -> "ARCHIVE · 書庫"
@@ -108,23 +141,21 @@ fun HomeScreen(
                     ageSec < daySec * 30 -> "THIS MONTH · 今月"
                     else -> "EARLIER · 以前"
                 }
-                if (bucket != lastBucket) {
-                    map[idx] = bucket
-                    lastBucket = bucket
-                }
+                orderedBuckets.getOrPut(bucket) { ArrayList() }
+                    .add(IndexedFeedTrack(track = t, playIndex = baseOffset + idx))
             }
-            map
+            orderedBuckets.map { (label, items) -> DateBucketSection(label = label, tracks = items) }
         }
     }
 
-    androidx.compose.runtime.LaunchedEffect(displayedTracks) {
-        onVisibleTracksChanged(displayedTracks)
+    LaunchedEffect(fullOrderedTracks) {
+        onVisibleTracksChanged(fullOrderedTracks)
     }
     val isSelectionMode = selectedTrackIds.isNotEmpty()
-    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
     val showScrollTop by remember {
-        androidx.compose.runtime.derivedStateOf { listState.firstVisibleItemIndex > 8 }
+        derivedStateOf { listState.firstVisibleItemIndex > 8 }
     }
 
     if (library.allTracks.isEmpty()) {
@@ -192,7 +223,7 @@ fun HomeScreen(
                 }
             }
 
-            if (displayedTracks.isNotEmpty()) {
+            if (fullOrderedTracks.isNotEmpty()) {
                 Row(
                     modifier = Modifier
                         .padding(end = 16.dp)
@@ -200,7 +231,7 @@ fun HomeScreen(
                         .clip(CircleShape)
                         .background(colors.accent.copy(alpha = 0.14f))
                         .bouncingClickable(scaleDown = 0.94f) {
-                            onPlayTrackList(displayedTracks, 0, true)
+                            onPlayTrackList(fullOrderedTracks, 0, true)
                         }
                         .padding(horizontal = 12.dp, vertical = 7.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -228,20 +259,20 @@ fun HomeScreen(
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             RollingDigitText(
-                text = displayedTracks.size.toString(),
+                text = fullOrderedTracks.size.toString(),
                 color = colors.textMuted,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold
             )
             Text(
-                text = if (displayedTracks.size == 1) "track" else "tracks",
+                text = if (fullOrderedTracks.size == 1) "track" else "tracks",
                 color = colors.textMuted,
                 fontFamily = TakamuraMonoFont,
                 fontSize = 10.5.sp
             )
         }
 
-        if (displayedTracks.isEmpty()) {
+        if (fullOrderedTracks.isEmpty()) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -281,50 +312,148 @@ fun HomeScreen(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(bottom = bottomPadding)
                 ) {
-                    itemsIndexed(displayedTracks, key = { _, t -> t.id }) { idx, track ->
-                        val dateHeader = bucketLabels[idx]
-                        val selected = track.id in selectedTrackIds
-                        Column(modifier = Modifier.animateItem()) {
-                            if (dateHeader != null) {
+                    // Editorial Pinned Tracks Section (Latest filter only, zero bulky card wrapper)
+                    if (activeFilter == LatestFeedFilter.LATEST && pinnedTracks.isNotEmpty()) {
+                        item(key = "hdr_pinned") {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .animateItem()
+                                    .padding(start = 18.dp, end = 18.dp, top = 6.dp, bottom = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(7.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(5.dp)
+                                        .clip(CircleShape)
+                                        .background(colors.accent)
+                                )
                                 Text(
-                                    text = dateHeader,
-                                    color = colors.textMuted,
+                                    text = "PINNED · 固定 · ${pinnedTracks.size}",
+                                    color = colors.accent,
                                     fontFamily = TakamuraMonoFont,
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold,
                                     letterSpacing = 1.1.sp,
-                                    modifier = Modifier.padding(
-                                        start = 18.dp,
-                                        end = 18.dp,
-                                        top = if (idx == 0) 6.dp else 16.dp,
-                                        bottom = 4.dp
-                                    )
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                             }
+                        }
+
+                        itemsIndexed(pinnedTracks, key = { _, t -> "pin_${t.id}" }) { idx, track ->
                             TrackRowItem(
                                 track = track,
                                 isCurrent = playback.currentTrack?.id == track.id,
                                 isPlaying = playback.isPlaying,
                                 isSelectionMode = isSelectionMode,
-                                isSelected = selected,
+                                isSelected = track.id in selectedTrackIds,
                                 onClick = {
                                     if (isSelectionMode) {
                                         onToggleSelectTrack(track.id)
                                     } else {
-                                        onPlayTrackList(displayedTracks, idx, false)
+                                        onPlayTrackList(fullOrderedTracks, idx, false)
                                     }
                                 },
                                 onLongClick = { onToggleSelectTrack(track.id) },
                                 onMoreClick = { onTrackMore(track) },
                                 onPlayNext = { onPlayNext(track) },
                                 onToggleFavorite = { onToggleFavorite(track) },
-                                showDivider = idx < displayedTracks.lastIndex && !bucketLabels.containsKey(idx + 1)
+                                showDivider = idx < pinnedTracks.lastIndex,
+                                modifier = Modifier.animateItem()
+                            )
+                        }
+
+                        if (feedTracks.isNotEmpty()) {
+                            item(key = "div_pinned") {
+                                HairlineDivider(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .animateItem()
+                                        .padding(horizontal = 18.dp, vertical = 8.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    // Main Feed: Standalone Keyed Date Headers or Flat List
+                    if (dateSections.isNotEmpty()) {
+                        dateSections.forEachIndexed { sectionIdx, section ->
+                            item(key = "hdr_${section.label}") {
+                                Text(
+                                    text = section.label,
+                                    color = colors.textMuted,
+                                    fontFamily = TakamuraMonoFont,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 1.1.sp,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .animateItem()
+                                        .padding(
+                                            start = 18.dp,
+                                            end = 18.dp,
+                                            top = if (sectionIdx == 0 && pinnedTracks.isEmpty()) 6.dp else 14.dp,
+                                            bottom = 4.dp
+                                        )
+                                )
+                            }
+
+                            itemsIndexed(section.tracks, key = { _, entry -> entry.track.id }) { localIdx, entry ->
+                                val track = entry.track
+                                TrackRowItem(
+                                    track = track,
+                                    isCurrent = playback.currentTrack?.id == track.id,
+                                    isPlaying = playback.isPlaying,
+                                    isSelectionMode = isSelectionMode,
+                                    isSelected = track.id in selectedTrackIds,
+                                    onClick = {
+                                        if (isSelectionMode) {
+                                            onToggleSelectTrack(track.id)
+                                        } else {
+                                            onPlayTrackList(fullOrderedTracks, entry.playIndex, false)
+                                        }
+                                    },
+                                    onLongClick = { onToggleSelectTrack(track.id) },
+                                    onMoreClick = { onTrackMore(track) },
+                                    onPlayNext = { onPlayNext(track) },
+                                    onToggleFavorite = { onToggleFavorite(track) },
+                                    showDivider = localIdx < section.tracks.lastIndex,
+                                    modifier = Modifier.animateItem()
+                                )
+                            }
+                        }
+                    } else {
+                        val baseOffset = pinnedTracks.size
+                        itemsIndexed(feedTracks, key = { _, t -> t.id }) { idx, track ->
+                            TrackRowItem(
+                                track = track,
+                                isCurrent = playback.currentTrack?.id == track.id,
+                                isPlaying = playback.isPlaying,
+                                isSelectionMode = isSelectionMode,
+                                isSelected = track.id in selectedTrackIds,
+                                onClick = {
+                                    if (isSelectionMode) {
+                                        onToggleSelectTrack(track.id)
+                                    } else {
+                                        onPlayTrackList(fullOrderedTracks, baseOffset + idx, false)
+                                    }
+                                },
+                                onLongClick = { onToggleSelectTrack(track.id) },
+                                onMoreClick = { onTrackMore(track) },
+                                onPlayNext = { onPlayNext(track) },
+                                onToggleFavorite = { onToggleFavorite(track) },
+                                showDivider = idx < feedTracks.lastIndex,
+                                modifier = Modifier.animateItem()
                             )
                         }
                     }
                 }
 
-                com.takamura.ui.motion.ScrollToTopCapsule(
+                ScrollToTopCapsule(
                     visible = showScrollTop,
                     onClick = { scope.launch { listState.animateScrollToItem(0) } },
                     modifier = Modifier

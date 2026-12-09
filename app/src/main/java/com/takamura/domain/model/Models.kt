@@ -23,7 +23,8 @@ enum class PlayerStageStyle(val label: String, val jpLabel: String, val subtitle
     ARTWORK("Sleeve", "盤面", "3D perspective album deck with swipe queue"),
     VINYL("Turntable", "円盤", "Interactive finger-scratchable 33⅓ RPM vinyl"),
     VISUALIZER("Waves", "音波", "Live 32-bar symmetrical kinetic soundwave"),
-    AURORA("Aurora", "絹波", "Live AGSL flowing silk acoustic ribbon shader")
+    AURORA("Aurora", "絹波", "Live AGSL flowing silk acoustic ribbon shader"),
+    KINTSUGI("Kintsugi", "金継", "Live AGSL molten gold lacquer resonance field")
 }
 
 enum class ThemePreset(
@@ -108,7 +109,8 @@ data class PersistedDspSettings(
     val bandLevelsMb: List<Int> = listOf(0, 0, 0, 0, 0),
     val bassBoostStrength: Int = 0,
     val loudnessGainMb: Int = 0,
-    val reverbPreset: ReverbPresetUi = ReverbPresetUi.OFF
+    val reverbPreset: ReverbPresetUi = ReverbPresetUi.OFF,
+    val virtualizerStrength: Int = 0
 )
 
 @Immutable
@@ -132,7 +134,8 @@ data class Track(
     val filePath: String,
     val isFavorite: Boolean = false,
     val playCount: Int = 0,
-    val lastPlayedMs: Long = 0L
+    val lastPlayedMs: Long = 0L,
+    val isPinned: Boolean = false
 ) {
     val sortLetter: String
         get() {
@@ -248,7 +251,8 @@ data class EqualizerState(
     val bands: List<EqualizerBandUi> = emptyList(),
     val bassBoostStrength: Int = 0,
     val loudnessGainMb: Int = 0,
-    val reverbPreset: ReverbPresetUi = ReverbPresetUi.OFF
+    val reverbPreset: ReverbPresetUi = ReverbPresetUi.OFF,
+    val virtualizerStrength: Int = 0
 )
 
 enum class UiFontScale(val label: String, val scaleOverride: Float?) {
@@ -273,6 +277,45 @@ data class ArtistStat(
 )
 
 @Immutable
+data class AudioStreamInfo(
+    val sampleRateHz: Int = 0,
+    val bitDepth: Int = 0,
+    val channelCount: Int = 0,
+    val codecProfile: String = "",
+    val isHiRes: Boolean = false
+)
+
+@Immutable
+data class QueueBookmark(
+    val id: Long,
+    val name: String,
+    val trackIds: List<Long>,
+    val currentIndex: Int,
+    val positionMs: Long,
+    val createdAtMs: Long
+)
+
+@Immutable
+data class DailyListeningPoint(
+    val dayEpoch: Long,
+    val playCount: Int,
+    val listenedMs: Long
+)
+
+@Immutable
+data class ListeningArchetype(
+    val title: String,
+    val jpTitle: String,
+    val summary: String
+)
+
+@Immutable
+data class AlbumStat(
+    val album: Album,
+    val playCount: Int
+)
+
+@Immutable
 data class UserPrefs(
     val amoledBlack: Boolean = true,
     val themePreset: ThemePreset = ThemePreset.SUMI_SHU,
@@ -288,7 +331,14 @@ data class UserPrefs(
     val smoothFadeEnabled: Boolean = true,
     val minDurationSec: Int = 20,
     val excludedFolders: Set<String> = emptySet(),
-    val sortOrder: SortOrder = SortOrder.TITLE
+    val sortOrder: SortOrder = SortOrder.TITLE,
+    val audioBalance: Float = 0f,
+    val monoDownmix: Boolean = false,
+    val liveFftEnabled: Boolean = true,
+    val sleepFadeSec: Int = 10,
+    val sleepShakeToExtend: Boolean = false,
+    val insertAfterLastQueued: Boolean = true,
+    val holographicTiltEnabled: Boolean = true
 )
 
 @Immutable
@@ -307,7 +357,8 @@ data class PlaybackMetaState(
     val loopPointBMs: Long? = null,
     val lyricOffsetMs: Long = 0L,
     val lyrics: List<LyricLine> = emptyList(),
-    val isSyncedLyrics: Boolean = false
+    val isSyncedLyrics: Boolean = false,
+    val hasSavedLoop: Boolean = false
 )
 
 @Immutable

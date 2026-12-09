@@ -3,6 +3,7 @@ package com.takamura
 import android.Manifest
 import android.content.Intent
 import android.os.Bundle
+import android.provider.OpenableColumns
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -57,6 +58,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -81,10 +83,10 @@ import com.takamura.ui.components.MultiSelectActionBar
 import com.takamura.ui.components.ShizukaHeader
 import com.takamura.ui.components.ShizukaTab
 import com.takamura.ui.components.ShojiNavigationDrawer
-import com.takamura.ui.components.SumiCanvasBackdrop
 import com.takamura.ui.components.SumiCard
 import com.takamura.ui.components.TrackOptionsBottomSheet
 import com.takamura.ui.components.bouncingClickable
+import com.takamura.ui.motion.liquidGlassSurface
 import com.takamura.ui.screens.albums.AlbumsScreen
 import com.takamura.ui.screens.albums.CrateMode
 import com.takamura.ui.screens.home.HomeScreen
@@ -200,6 +202,7 @@ private fun TakamuraShizukaRoot(
     val colors = LocalTakamuraColors.current
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
+    val context = LocalContext.current
 
     var selectedTabName by rememberSaveable { mutableStateOf(ShizukaTab.LATEST.name) }
     val selectedTab = remember(selectedTabName) {
@@ -207,21 +210,37 @@ private fun TakamuraShizukaRoot(
     }
 
     var isDrawerOpen by remember { mutableStateOf(false) }
-    var isSearchActive by remember { mutableStateOf(false) }
-    var showSettings by remember { mutableStateOf(false) }
-    var showInsights by remember { mutableStateOf(false) }
+    var isSearchActive by rememberSaveable { mutableStateOf(false) }
+    var showSettings by rememberSaveable { mutableStateOf(false) }
+    var showInsights by rememberSaveable { mutableStateOf(false) }
     var showSoundStudio by remember { mutableStateOf(false) }
     var showQuickQueue by remember { mutableStateOf(false) }
     var optionsContext by remember { mutableStateOf<Pair<Track, Long?>?>(null) }
     var inspectorTrack by remember { mutableStateOf<Track?>(null) }
+
+    // Cache last non-null toast text so exit fade never flashes blank
+    var lastToastText by remember { mutableStateOf("") }
+    LaunchedEffect(toastMessage) {
+        if (!toastMessage.isNullOrBlank()) {
+            lastToastText = toastMessage
+        }
+    }
 
     // Multi-Select Batch State
     var selectedTrackIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var visibleSelectableTracks by remember { mutableStateOf<List<Track>>(emptyList()) }
     var showBatchPlaylistSheet by remember { mutableStateOf(false) }
 
+    val transitionDir by viewModel.trackTransitionDirection.collectAsStateWithLifecycle()
     val playerExpansion = remember { Animatable(0f) }
     var predictiveBackShrink by remember { mutableFloatStateOf(0f) }
+
+    var lastMiniTrack by remember { mutableStateOf<Track?>(playback.currentTrack) }
+    LaunchedEffect(playback.currentTrack) {
+        if (playback.currentTrack != null) {
+            lastMiniTrack = playback.currentTrack
+        }
+    }
 
     LaunchedEffect(playback.currentTrack == null) {
         if (playback.currentTrack == null && playerExpansion.value > 0f) {
@@ -252,6 +271,23 @@ private fun TakamuraShizukaRoot(
         contract = ActivityResultContracts.RequestMultiplePermissions()
     ) {
         viewModel.manualRescan()
+    }
+
+    val m3uImportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            val fallbackName = runCatching {
+                context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                    if (c.moveToFirst()) c.getString(0) else null
+                }
+            }.getOrNull()
+                ?.substringBeforeLast('.')
+                ?.takeIf { it.isNotBlank() }
+                ?: uri.lastPathSegment?.substringAfterLast('/')?.substringBeforeLast('.')?.takeIf { it.isNotBlank() }
+                ?: "Imported Playlist"
+            viewModel.importPlaylistM3u(uri, fallbackName)
+        }
     }
 
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -289,12 +325,6 @@ private fun TakamuraShizukaRoot(
                     clip = exp > 0.01f
                 }
         ) {
-            SumiCanvasBackdrop(
-                glowColor = colors.glow,
-                enabled = false,
-                intensity = 0f
-            )
-
             if (!library.hasAudioPermission) {
                 PermissionOnboardingStage(
                     onGrantClick = {
@@ -466,7 +496,17 @@ private fun TakamuraShizukaRoot(
                                             onCreatePlaylist = { viewModel.createPlaylist(it) },
                                             onRenamePlaylist = { id, name -> viewModel.renamePlaylist(id, name) },
                                             onDeletePlaylist = { viewModel.deletePlaylist(it) },
-                                            onExportPlaylistM3u = { name, list -> viewModel.exportPlaylistM3u(name, list) }
+                                            onExportPlaylistM3u = { name, list -> viewModel.exportPlaylistM3u(name, list) },
+                                            onImportPlaylistM3u = {
+                                                m3uImportLauncher.launch(
+                                                    arrayOf(
+                                                        "audio/x-mpegurl",
+                                                        "application/vnd.apple.mpegurl",
+                                                        "text/plain",
+                                                        "*/*"
+                                                    )
+                                                )
+                                            }
                                         )
 
                                         ShizukaTab.FOLDERS -> SongsScreen(
@@ -521,37 +561,45 @@ private fun TakamuraShizukaRoot(
                             }
 
                             val currentTrack = playback.currentTrack
-                            if (currentTrack != null && selectedTrackIds.isEmpty()) {
-                                Box(
-                                    modifier = Modifier
-                                        .align(Alignment.BottomCenter)
-                                        .fillMaxWidth()
-                                        .graphicsLayer {
-                                            translationY = exp * 180f
-                                            alpha = (1f - exp * 1.85f).coerceIn(0f, 1f)
-                                        }
-                                ) {
-                                    FloatingIslandWithIsolatedProgress(
-                                        track = currentTrack,
-                                        isPlaying = playback.isPlaying,
-                                        viewModel = viewModel,
-                                        onExpand = {
-                                            scope.launch { playerExpansion.animateTo(1f, sheetSpring) }
-                                        },
-                                        onOpenQuickQueue = { showQuickQueue = true },
-                                        onVerticalDragDelta = { upPx ->
-                                            scope.launch {
-                                                val next = (playerExpansion.value + upPx / screenHeightPx).coerceIn(0f, 1f)
-                                                playerExpansion.snapTo(next)
+                            androidx.compose.animation.AnimatedVisibility(
+                                visible = currentTrack != null && selectedTrackIds.isEmpty(),
+                                enter = slideInVertically { it } + fadeIn(tween(180)),
+                                exit = slideOutVertically { it } + fadeOut(tween(140)),
+                                modifier = Modifier.align(Alignment.BottomCenter)
+                            ) {
+                                val displayTrack = currentTrack ?: lastMiniTrack
+                                if (displayTrack != null) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .graphicsLayer {
+                                                translationY = exp * 180f
+                                                alpha = (1f - exp * 1.85f).coerceIn(0f, 1f)
                                             }
-                                        },
-                                        onVerticalDragEnd = { vel ->
-                                            scope.launch {
-                                                val open = playerExpansion.value > 0.16f || vel < -14f
-                                                playerExpansion.animateTo(if (open) 1f else 0f, sheetSpring)
+                                    ) {
+                                        FloatingIslandWithIsolatedProgress(
+                                            track = displayTrack,
+                                            isPlaying = playback.isPlaying,
+                                            transitionDirection = transitionDir,
+                                            viewModel = viewModel,
+                                            onExpand = {
+                                                scope.launch { playerExpansion.animateTo(1f, sheetSpring) }
+                                            },
+                                            onOpenQuickQueue = { showQuickQueue = true },
+                                            onVerticalDragDelta = { upPx ->
+                                                scope.launch {
+                                                    val next = (playerExpansion.value + upPx / screenHeightPx).coerceIn(0f, 1f)
+                                                    playerExpansion.snapTo(next)
+                                                }
+                                            },
+                                            onVerticalDragEnd = { vel ->
+                                                scope.launch {
+                                                    val open = playerExpansion.value > 0.16f || vel < -14f
+                                                    playerExpansion.animateTo(if (open) 1f else 0f, sheetSpring)
+                                                }
                                             }
-                                        }
-                                    )
+                                        )
+                                    }
                                 }
                             }
 
@@ -622,7 +670,7 @@ private fun TakamuraShizukaRoot(
             )
         }
 
-        // Crisp Minimal Status Pill
+        // Crisp Liquid Glass Status Toast Pill (cached text prevents empty flash on exit fade)
         androidx.compose.animation.AnimatedVisibility(
             visible = toastMessage != null,
             enter = fadeIn() + slideInVertically { -it },
@@ -632,18 +680,20 @@ private fun TakamuraShizukaRoot(
                 .statusBarsPadding()
                 .padding(top = 60.dp)
         ) {
+            val toastShape = RoundedCornerShape(24.dp)
             Row(
                 modifier = Modifier
-                    .clip(CircleShape)
+                    .clip(toastShape)
                     .background(colors.surfaceElevated)
-                    .border(0.7.dp, colors.hairline, CircleShape)
+                    .liquidGlassSurface(cornerRadius = 24.dp)
+                    .border(0.7.dp, colors.hairline, toastShape)
                     .padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Box(Modifier.size(6.dp).clip(CircleShape).background(colors.accent))
                 Text(
-                    text = toastMessage ?: "",
+                    text = toastMessage ?: lastToastText,
                     color = colors.textPrimary,
                     fontSize = 12.5.sp,
                     fontWeight = FontWeight.Medium
@@ -674,6 +724,7 @@ private fun TakamuraShizukaRoot(
     if (showSoundStudio) {
         SoundStudioBottomSheet(
             equalizer = equalizer,
+            prefs = prefs,
             viewModel = viewModel,
             onDismiss = { showSoundStudio = false }
         )
@@ -683,13 +734,13 @@ private fun TakamuraShizukaRoot(
     if (showQuickQueue) {
         QuickQueueBottomSheet(
             playback = playback,
+            queueBookmarks = library.queueBookmarks,
             viewModel = viewModel,
             onDismiss = { showQuickQueue = false }
         )
     }
 
     // Track Options Modal
-    val context = androidx.compose.ui.platform.LocalContext.current
     optionsContext?.let { (selected, playlistContextId) ->
         val liveTrack = library.allTracks.firstOrNull { it.id == selected.id } ?: selected
         TrackOptionsBottomSheet(
@@ -729,13 +780,18 @@ private fun TakamuraShizukaRoot(
                     }
                     context.startActivity(Intent.createChooser(shareIntent, "Share \"${liveTrack.title}\""))
                 }
-            }
+            },
+            onTogglePin = { viewModel.togglePinTrack(liveTrack) }
         )
     }
 
-    // Audio Signal Inspector Modal
+    // Audio Signal Inspector Modal (with Live MediaExtractor Stream Readout)
     inspectorTrack?.let { selected ->
-        AudioInspectorSheet(track = selected, onDismiss = { inspectorTrack = null })
+        AudioInspectorSheet(
+            track = selected,
+            onDismiss = { inspectorTrack = null },
+            onInspectStream = { viewModel.inspectAudioStream(selected) }
+        )
     }
 }
 
@@ -743,6 +799,7 @@ private fun TakamuraShizukaRoot(
 private fun FloatingIslandWithIsolatedProgress(
     track: Track,
     isPlaying: Boolean,
+    transitionDirection: Int,
     viewModel: TakamuraViewModel,
     onExpand: () -> Unit,
     onOpenQuickQueue: () -> Unit,
@@ -760,7 +817,8 @@ private fun FloatingIslandWithIsolatedProgress(
         onVerticalDragEnd = onVerticalDragEnd,
         onTogglePlay = { viewModel.togglePlayPause() },
         onSkipNext = { viewModel.skipNext() },
-        onSkipPrev = { viewModel.skipPrevious() }
+        onSkipPrev = { viewModel.skipPrevious() },
+        transitionDirection = transitionDirection
     )
 }
 
@@ -794,11 +852,11 @@ private fun PermissionOnboardingStage(
                         .border(1.dp, colors.accent.copy(alpha = 0.7f), RoundedCornerShape(14.dp)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text("雅", color = colors.accent, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                    Text("森", color = colors.accent, fontSize = 24.sp, fontWeight = FontWeight.Bold)
                 }
                 Spacer(Modifier.height(16.dp))
                 Text(
-                    text = "TAKAMURA · MIYABI v7.0",
+                    text = "TAKAMURA · SHINRA v8.0",
                     color = colors.textMuted,
                     fontFamily = TakamuraMonoFont,
                     fontSize = 10.5.sp,

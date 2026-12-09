@@ -8,7 +8,6 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.withInfiniteAnimationFrameNanos
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -21,11 +20,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -36,7 +36,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -59,9 +58,7 @@ import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.LibraryMusic
-import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.QueuePlayNext
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Schedule
@@ -74,10 +71,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -86,13 +81,14 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
@@ -105,17 +101,19 @@ import com.takamura.domain.model.Track
 import com.takamura.domain.model.UiFontScale
 import com.takamura.ui.LibraryUiState
 import com.takamura.ui.motion.AnimatedHamburgerIcon
+import com.takamura.ui.motion.ExpressiveMorphPlayButton
 import com.takamura.ui.motion.RollingDigitText
 import com.takamura.ui.motion.StaggeredReveal
 import com.takamura.ui.motion.concentricInnerRadius
+import com.takamura.ui.motion.liquidGlassSurface
 import com.takamura.ui.motion.miragePulsingRim
 import com.takamura.ui.motion.prismalTouchRipple
-import com.takamura.ui.theme.LocalReducedMotion
 import com.takamura.ui.theme.LocalTakamuraColors
 import com.takamura.ui.theme.TakamuraMonoFont
 import com.takamura.ui.theme.TakamuraSansFont
 import com.takamura.ui.theme.TakamuraTouch
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 
 /**
  * Takamura v6.0 "SHIZUKA · 静" Flat Editorial Tabs:
@@ -296,7 +294,7 @@ fun ShizukaHeader(
                             }
                             Box(
                                 modifier = Modifier
-                                    .size(34.dp)
+                                    .size(44.dp)
                                     .clip(CircleShape)
                                     .bouncingClickable {
                                         if (searchQuery.isNotEmpty()) {
@@ -494,6 +492,14 @@ fun ShojiNavigationDrawer(
 ) {
     val colors = LocalTakamuraColors.current
     val view = LocalView.current
+    val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
+    val drawerDragX = remember { Animatable(0f) }
+    val dismissThresholdPx = with(density) { 72.dp.toPx() }
+
+    LaunchedEffect(visible) {
+        if (visible) drawerDragX.snapTo(0f)
+    }
 
     val totalHours = library.totalDurationMs / 3_600_000.0
     val totalSpins = library.totalPlayCount
@@ -527,6 +533,39 @@ fun ShojiNavigationDrawer(
             modifier = Modifier
                 .fillMaxHeight()
                 .fillMaxWidth(0.84f)
+                .graphicsLayer { translationX = drawerDragX.value }
+                .pointerInput(visible, dismissThresholdPx) {
+                    detectHorizontalDragGestures(
+                        onHorizontalDrag = { change, dragAmount ->
+                            val next = (drawerDragX.value + dragAmount).coerceAtMost(0f)
+                            if (next < 0f || drawerDragX.value < 0f) {
+                                change.consume()
+                                scope.launch { drawerDragX.snapTo(next) }
+                            }
+                        },
+                        onDragEnd = {
+                            if (drawerDragX.value < -dismissThresholdPx) {
+                                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                onDismiss()
+                            } else {
+                                scope.launch {
+                                    drawerDragX.animateTo(
+                                        0f,
+                                        spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 600f)
+                                    )
+                                }
+                            }
+                        },
+                        onDragCancel = {
+                            scope.launch {
+                                drawerDragX.animateTo(
+                                    0f,
+                                    spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 600f)
+                                )
+                            }
+                        }
+                    )
+                }
                 .clip(drawerShape)
                 .background(colors.sheetBackground)
                 .border(0.7.dp, colors.hairline, drawerShape)
@@ -554,17 +593,17 @@ fun ShojiNavigationDrawer(
                             .border(1.dp, colors.accent.copy(alpha = 0.7f), RoundedCornerShape(10.dp)),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text("雅", color = colors.accent, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                        Text("森", color = colors.accent, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                     }
                     Column {
                         Text("Takamura", color = colors.textPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                        Text("MIYABI · v7.0", color = colors.textMuted, fontFamily = TakamuraMonoFont, fontSize = 10.sp, letterSpacing = 1.sp)
+                        Text("SHINRA · v8.0", color = colors.textMuted, fontFamily = TakamuraMonoFont, fontSize = 10.sp, letterSpacing = 1.sp)
                     }
                 }
 
                 Box(
                     modifier = Modifier
-                        .size(40.dp)
+                        .size(44.dp)
                         .clip(CircleShape)
                         .bouncingClickable(onClick = onDismiss),
                     contentAlignment = Alignment.Center
@@ -573,7 +612,7 @@ fun ShojiNavigationDrawer(
                 }
             }
 
-            // Clickable Listening Insights Telemetry Card
+            // Clickable Listening Insights Telemetry Card (responsive 2x2 grid on compact screens)
             SumiCard(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -584,16 +623,48 @@ fun ShojiNavigationDrawer(
                 shape = RoundedCornerShape(14.dp),
                 elevated = true
             ) {
-                Row(
+                BoxWithConstraints(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween
+                        .padding(horizontal = 14.dp, vertical = 12.dp)
                 ) {
-                    InsightMetric("TRACKS", library.allTracks.size.toString(), colors.textPrimary)
-                    InsightMetric("HOURS", "%.1fh".format(totalHours), colors.textPrimary)
-                    InsightMetric("LOSSLESS", library.losslessTracks.size.toString(), colors.emerald)
-                    InsightMetric("SPINS", totalSpins.toString(), colors.accent)
+                    if (maxWidth < 290.dp) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Box(modifier = Modifier.weight(1f)) {
+                                    InsightMetric("TRACKS", library.allTracks.size.toString(), colors.textPrimary)
+                                }
+                                Box(modifier = Modifier.weight(1f)) {
+                                    InsightMetric("HOURS", "%.1fh".format(totalHours), colors.textPrimary)
+                                }
+                            }
+                            HairlineDivider()
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Box(modifier = Modifier.weight(1f)) {
+                                    InsightMetric("LOSSLESS", library.losslessTracks.size.toString(), colors.emerald)
+                                }
+                                Box(modifier = Modifier.weight(1f)) {
+                                    InsightMetric("SPINS", totalSpins.toString(), colors.accent)
+                                }
+                            }
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            InsightMetric("TRACKS", library.allTracks.size.toString(), colors.textPrimary)
+                            InsightMetric("HOURS", "%.1fh".format(totalHours), colors.textPrimary)
+                            InsightMetric("LOSSLESS", library.losslessTracks.size.toString(), colors.emerald)
+                            InsightMetric("SPINS", totalSpins.toString(), colors.accent)
+                        }
+                    }
                 }
             }
 
@@ -694,8 +765,8 @@ fun ShojiNavigationDrawer(
                 }
             }
 
-            // 7 Japanese Colorway Orbs
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            // 7 Japanese Colorway Orbs (38dp accessible touch area)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     text = "COLORWAY · ${currentTheme.jpLabel}",
                     color = colors.textMuted,
@@ -713,25 +784,33 @@ fun ShojiNavigationDrawer(
                         val selected = preset == currentTheme
                         Box(
                             modifier = Modifier
-                                .size(30.dp)
+                                .weight(1f)
+                                .heightIn(min = 38.dp)
                                 .clip(CircleShape)
-                                .background(
-                                    if (preset == ThemePreset.WASHI_LIGHT) Color(0xFFF7F6F2)
-                                    else preset.primaryPreview
-                                )
-                                .border(
-                                    width = if (selected) 2.4.dp else 1.dp,
-                                    color = if (selected) colors.textPrimary else colors.hairline,
-                                    shape = CircleShape
-                                )
                                 .clickable {
                                     view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                                     onSelectTheme(preset)
                                 },
                             contentAlignment = Alignment.Center
                         ) {
-                            if (preset == ThemePreset.WASHI_LIGHT) {
-                                Box(Modifier.size(9.dp).clip(CircleShape).background(preset.primaryPreview))
+                            Box(
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (preset == ThemePreset.WASHI_LIGHT) Color(0xFFF7F6F2)
+                                        else preset.primaryPreview
+                                    )
+                                    .border(
+                                        width = if (selected) 2.4.dp else 1.dp,
+                                        color = if (selected) colors.textPrimary else colors.hairline,
+                                        shape = CircleShape
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (preset == ThemePreset.WASHI_LIGHT) {
+                                    Box(Modifier.size(9.dp).clip(CircleShape).background(preset.primaryPreview))
+                                }
                             }
                         }
                     }
@@ -828,6 +907,7 @@ fun MultiSelectActionBar(
     modifier: Modifier = Modifier
 ) {
     val colors = LocalTakamuraColors.current
+    val barShape = RoundedCornerShape(20.dp)
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -838,14 +918,34 @@ fun MultiSelectActionBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 62.dp)
-                .shadow(14.dp, RoundedCornerShape(22.dp))
-                .clip(RoundedCornerShape(22.dp))
+                .shadow(14.dp, barShape)
+                .clip(barShape)
                 .background(colors.surfaceElevated)
-                .border(0.8.dp, colors.hairline, RoundedCornerShape(22.dp))
-                .padding(horizontal = 8.dp, vertical = 8.dp),
+                .liquidGlassSurface(cornerRadius = 20.dp)
+                .border(0.8.dp, colors.hairline, barShape)
+                .padding(horizontal = 10.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically
         ) {
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(colors.accent.copy(alpha = 0.16f))
+                    .border(0.7.dp, colors.accent.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                    .padding(horizontal = 9.dp, vertical = 5.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "$selectedCount",
+                    color = colors.accent,
+                    fontFamily = TakamuraMonoFont,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false,
+                    style = TextStyle(fontFeatureSettings = "tnum")
+                )
+            }
             BatchBarAction(Icons.Rounded.QueuePlayNext, "Next", colors.accent, onPlayNext)
             BatchBarAction(Icons.AutoMirrored.Rounded.QueueMusic, "Queue", colors.textPrimary, onAddToQueue)
             BatchBarAction(Icons.AutoMirrored.Rounded.PlaylistAdd, "Playlist", colors.textPrimary, onAddToPlaylist)
@@ -863,22 +963,30 @@ private fun BatchBarAction(
 ) {
     Column(
         modifier = Modifier
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(12.dp))
             .bouncingClickable(scaleDown = 0.92f, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 6.dp),
+            .padding(horizontal = 10.dp, vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(3.dp)
     ) {
         Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(20.dp))
-        Text(label, color = tint, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        Text(
+            text = label,
+            color = tint,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            softWrap = false
+        )
     }
 }
 
 /**
- * Focal Hero Surface #1 — "Miyabi Floating Capsule" (Zero Rotating Cover!):
- * - Crisp non-rotating 46dp rounded-square album jacket (12dp concentric radius) with smooth slide+fade on track skip
- * - Dynamic album-tinted ambient wash + Mirage pulsing specular rim + fingertip light ripple
- * - Spring-tilt horizontal flick-to-skip, Quick Queue peek button, circular progress ring around Play/Pause
+ * Focal Hero Surface #1 — "Shinra Floating Capsule" (Zero Rotating Cover!):
+ * - Crisp non-rotating 46dp rounded-square album jacket (concentric radius) with directional slide+fade on skip
+ * - Flagship AGSL Liquid Glass refraction + Mirage pulsing specular rim + fingertip light ripple
+ * - Unified axis-locked drag gesture (horizontal flick-to-skip & vertical drag-to-expand with VelocityTracker)
+ * - Expressive morph Play/Pause button + 44dp Quick Queue & Next controls + 120Hz bottom progress hairline
  */
 @Composable
 fun HibikiFloatingIsland(
@@ -892,29 +1000,37 @@ fun HibikiFloatingIsland(
     onSkipNext: () -> Unit,
     onSkipPrev: () -> Unit,
     onOpenQuickQueue: () -> Unit,
+    transitionDirection: Int = 1,
     modifier: Modifier = Modifier
 ) {
     val colors = LocalTakamuraColors.current
     val view = LocalView.current
+    val density = LocalDensity.current
     val scope = rememberCoroutineScope()
 
-    val outerRadius = 22.dp
+    val outerRadius = 18.dp
     val pad = 8.dp
     val innerRadius = concentricInnerRadius(outerRadius, pad)
 
     val swipeX = remember { Animatable(0f) }
-    var lastVerticalVel by remember { mutableFloatStateOf(0f) }
+    val axisLockPx = with(density) { 8.dp.toPx() }
+    val skipThresholdPx = with(density) { 56.dp.toPx() }
+    val maxSwipePx = with(density) { 112.dp.toPx() }
 
     val capsuleBg = if (colors.isLight) {
         colors.surface.copy(alpha = 0.97f)
     } else {
         colors.surfaceElevated.copy(alpha = 0.96f)
     }
-    val ambientWash = androidx.compose.ui.graphics.Brush.horizontalGradient(
-        0.0f to colors.glow.copy(alpha = if (colors.isLight) 0.10f else 0.22f),
-        0.55f to Color.Transparent,
-        1.0f to Color.Transparent
-    )
+    val ambientWash = remember(colors.glow, colors.isLight) {
+        Brush.horizontalGradient(
+            0.0f to colors.glow.copy(alpha = if (colors.isLight) 0.10f else 0.22f),
+            0.55f to Color.Transparent,
+            1.0f to Color.Transparent
+        )
+    }
+    val glassTint = colors.accent.copy(alpha = if (colors.isLight) 0.28f else 0.44f)
+    val slideDir = if (transitionDirection >= 0) 1 else -1
 
     Box(
         modifier = modifier
@@ -938,51 +1054,80 @@ fun HibikiFloatingIsland(
                 .clip(RoundedCornerShape(outerRadius))
                 .background(capsuleBg)
                 .background(ambientWash)
+                .liquidGlassSurface(cornerRadius = 18.dp, tint = glassTint)
                 .miragePulsingRim(cornerRadius = outerRadius, isPlaying = isPlaying, borderWidth = 1.35.dp)
                 .prismalTouchRipple(colors.accent.copy(alpha = 0.50f))
-                .pointerInput(track.id) {
-                    detectVerticalDragGestures(
-                        onVerticalDrag = { change, dragAmount ->
-                            if (dragAmount < 0f) {
-                                change.consume()
-                                lastVerticalVel = dragAmount
-                                onVerticalDragDelta(-dragAmount)
+                .pointerInput(track.id, axisLockPx, skipThresholdPx, maxSwipePx) {
+                    var lockedAxis = 0 // 0 = undecided, 1 = horizontal, 2 = vertical
+                    var accumX = 0f
+                    var accumY = 0f
+                    val velocityTracker = VelocityTracker()
+                    detectDragGestures(
+                        onDragStart = {
+                            lockedAxis = 0
+                            accumX = 0f
+                            accumY = 0f
+                            velocityTracker.resetTracking()
+                        },
+                        onDrag = { change, dragAmount ->
+                            if (lockedAxis == 0) {
+                                accumX += dragAmount.x
+                                accumY += dragAmount.y
+                                if (abs(accumX) >= axisLockPx || abs(accumY) >= axisLockPx) {
+                                    lockedAxis = if (abs(accumX) > abs(accumY)) 1 else 2
+                                }
+                            }
+                            when (lockedAxis) {
+                                1 -> {
+                                    change.consume()
+                                    val next = (swipeX.value + dragAmount.x).coerceIn(-maxSwipePx, maxSwipePx)
+                                    scope.launch { swipeX.snapTo(next) }
+                                }
+                                2 -> {
+                                    change.consume()
+                                    velocityTracker.addPosition(change.uptimeMillis, change.position)
+                                    onVerticalDragDelta(-dragAmount.y)
+                                }
                             }
                         },
                         onDragEnd = {
-                            onVerticalDragEnd(lastVerticalVel)
-                            lastVerticalVel = 0f
-                        },
-                        onDragCancel = {
-                            onVerticalDragEnd(0f)
-                            lastVerticalVel = 0f
-                        }
-                    )
-                }
-                .pointerInput(track.id) {
-                    detectHorizontalDragGestures(
-                        onHorizontalDrag = { change, delta ->
-                            change.consume()
-                            val next = (swipeX.value + delta).coerceIn(-120f, 120f)
-                            scope.launch { swipeX.snapTo(next) }
-                        },
-                        onDragEnd = {
-                            when {
-                                swipeX.value < -60f -> {
-                                    view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                                    onSkipNext()
+                            when (lockedAxis) {
+                                1 -> {
+                                    when {
+                                        swipeX.value < -skipThresholdPx -> {
+                                            view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                                            onSkipNext()
+                                        }
+                                        swipeX.value > skipThresholdPx -> {
+                                            view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                                            onSkipPrev()
+                                        }
+                                    }
+                                    scope.launch {
+                                        swipeX.animateTo(
+                                            0f,
+                                            spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 620f)
+                                        )
+                                    }
                                 }
-                                swipeX.value > 60f -> {
-                                    view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                                    onSkipPrev()
+                                2 -> {
+                                    val vel = velocityTracker.calculateVelocity().y / 60f
+                                    onVerticalDragEnd(vel)
                                 }
                             }
-                            scope.launch {
-                                swipeX.animateTo(0f, spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 620f))
-                            }
+                            lockedAxis = 0
+                            velocityTracker.resetTracking()
                         },
                         onDragCancel = {
-                            scope.launch { swipeX.animateTo(0f, spring(dampingRatio = Spring.DampingRatioNoBouncy)) }
+                            if (lockedAxis == 1) {
+                                scope.launch {
+                                    swipeX.animateTo(0f, spring(dampingRatio = Spring.DampingRatioNoBouncy))
+                                }
+                            } else if (lockedAxis == 2) {
+                                onVerticalDragEnd(0f)
+                            }
+                            lockedAxis = 0
+                            velocityTracker.resetTracking()
                         }
                     )
                 }
@@ -990,20 +1135,20 @@ fun HibikiFloatingIsland(
                     view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                     onExpand()
                 }
-                .padding(pad)
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .padding(pad)
                     .graphicsLayer { translationX = swipeX.value * 0.42f },
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Crisp Non-Rotating Rounded-Square Album Jacket with Smooth Slide+Fade Track Switch
+                // Crisp Non-Rotating Rounded-Square Album Jacket with Directional Slide+Fade Track Switch
                 AnimatedContent(
                     targetState = track,
                     transitionSpec = {
-                        (slideInHorizontally(tween(200)) { it / 4 } + fadeIn(tween(180)) + scaleIn(initialScale = 0.92f)) togetherWith
-                            (slideOutHorizontally(tween(140)) { -it / 4 } + fadeOut(tween(130)))
+                        (slideInHorizontally(tween(200)) { (it / 4) * slideDir } + fadeIn(tween(180)) + scaleIn(initialScale = 0.92f)) togetherWith
+                            (slideOutHorizontally(tween(140)) { (-it / 4) * slideDir } + fadeOut(tween(130)))
                     },
                     label = "miniJacketSwitch"
                 ) { item ->
@@ -1019,45 +1164,55 @@ fun HibikiFloatingIsland(
                     )
                 }
 
-                Spacer(Modifier.width(12.dp))
+                Spacer(Modifier.width(11.dp))
 
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        if (isPlaying) {
-                            AnimatedSpectrumBars(
-                                isPlaying = true,
-                                color = colors.accent,
-                                modifier = Modifier.size(13.dp)
+                AnimatedContent(
+                    targetState = track,
+                    transitionSpec = {
+                        (slideInHorizontally(tween(200)) { (it / 6) * slideDir } + fadeIn(tween(180))) togetherWith
+                            (slideOutHorizontally(tween(140)) { (-it / 6) * slideDir } + fadeOut(tween(130)))
+                    },
+                    label = "miniTitleSwitch",
+                    modifier = Modifier.weight(1f)
+                ) { item ->
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            if (isPlaying) {
+                                AnimatedSpectrumBars(
+                                    isPlaying = true,
+                                    color = colors.accent,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                            }
+                            Text(
+                                text = item.title,
+                                color = colors.textPrimary,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                modifier = Modifier.basicMarquee()
                             )
                         }
+                        Spacer(Modifier.height(1.5.dp))
                         Text(
-                            text = track.title,
-                            color = colors.textPrimary,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold,
+                            text = item.artist,
+                            color = colors.textSecondary,
+                            fontSize = 12.sp,
                             maxLines = 1,
-                            modifier = Modifier.basicMarquee()
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
-                    Spacer(Modifier.height(1.5.dp))
-                    Text(
-                        text = track.artist,
-                        color = colors.textSecondary,
-                        fontSize = 12.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
                 }
 
-                Spacer(Modifier.width(4.dp))
+                Spacer(Modifier.width(2.dp))
 
-                // Quick Queue Peek Button
+                // Quick Queue Peek Button (44dp touch target)
                 Box(
                     modifier = Modifier
-                        .size(38.dp)
+                        .size(44.dp)
                         .clip(CircleShape)
                         .bouncingClickable(scaleDown = 0.90f, onClick = onOpenQuickQueue),
                     contentAlignment = Alignment.Center
@@ -1070,63 +1225,19 @@ fun HibikiFloatingIsland(
                     )
                 }
 
-                // Play/Pause wrapped in Live Circular Arc Progress Ring
+                // Expressive Morph Play/Pause Button (Squircle <-> 12-Scallop Cookie)
+                ExpressiveMorphPlayButton(
+                    isPlaying = isPlaying,
+                    onClick = onTogglePlay,
+                    size = 44.dp,
+                    iconSize = 21.dp,
+                    compact = true
+                )
+
+                // Next Track Button (44dp touch target)
                 Box(
                     modifier = Modifier
                         .size(44.dp)
-                        .clip(CircleShape)
-                        .bouncingClickable(scaleDown = 0.90f, onClick = onTogglePlay),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Canvas(modifier = Modifier.fillMaxSize()) {
-                        val stroke = 2.2.dp.toPx()
-                        val inset = stroke / 2f + 1.dp.toPx()
-                        val arcSize = Size(size.width - inset * 2f, size.height - inset * 2f)
-                        val tl = Offset(inset, inset)
-                        drawArc(
-                            color = colors.trackRail,
-                            startAngle = -90f,
-                            sweepAngle = 360f,
-                            useCenter = false,
-                            topLeft = tl,
-                            size = arcSize,
-                            style = Stroke(width = stroke, cap = StrokeCap.Round)
-                        )
-                        val frac = progressProvider().coerceIn(0f, 1f)
-                        if (frac > 0.005f) {
-                            drawArc(
-                                color = colors.accent,
-                                startAngle = -90f,
-                                sweepAngle = 360f * frac,
-                                useCenter = false,
-                                topLeft = tl,
-                                size = arcSize,
-                                style = Stroke(width = stroke, cap = StrokeCap.Round)
-                            )
-                        }
-                    }
-
-                    Box(
-                        modifier = Modifier
-                            .size(35.dp)
-                            .clip(CircleShape)
-                            .background(colors.primaryButton),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                            contentDescription = if (isPlaying) "Pause" else "Play",
-                            tint = colors.onPrimaryButton,
-                            modifier = Modifier
-                                .size(20.dp)
-                                .offset(x = if (isPlaying) 0.dp else 1.dp)
-                        )
-                    }
-                }
-
-                Box(
-                    modifier = Modifier
-                        .size(38.dp)
                         .clip(CircleShape)
                         .bouncingClickable(scaleDown = 0.90f, onClick = onSkipNext),
                     contentAlignment = Alignment.Center
@@ -1136,6 +1247,28 @@ fun HibikiFloatingIsland(
                         contentDescription = "Next track",
                         tint = colors.textPrimary,
                         modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
+
+            // 120Hz Zero-Recomposition Bottom Hairline Progress Indicator
+            Canvas(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(2.5.dp)
+            ) {
+                drawRect(
+                    color = colors.trackRail.copy(alpha = 0.55f),
+                    topLeft = Offset.Zero,
+                    size = size
+                )
+                val frac = progressProvider().coerceIn(0f, 1f)
+                if (frac > 0.002f) {
+                    drawRect(
+                        color = colors.accent,
+                        topLeft = Offset.Zero,
+                        size = Size(size.width * frac, size.height)
                     )
                 }
             }

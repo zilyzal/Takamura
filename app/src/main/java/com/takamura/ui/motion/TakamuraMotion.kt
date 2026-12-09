@@ -40,10 +40,12 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -79,17 +81,21 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.takamura.domain.model.formatDuration
 import com.takamura.ui.components.AlbumArtImage
 import com.takamura.ui.components.bouncingClickable
 import com.takamura.ui.theme.LocalReducedMotion
 import com.takamura.ui.theme.LocalTakamuraColors
 import com.takamura.ui.theme.TakamuraMonoFont
+import com.takamura.ui.theme.TakamuraTouch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.PI
@@ -606,9 +612,9 @@ fun LiveMirroredVisualizer(
 ) {
     val colors = LocalTakamuraColors.current
     val reducedMotion = LocalReducedMotion.current
-    var phase by remember { mutableFloatStateOf(0f) }
+    val phaseState = remember { mutableFloatStateOf(0f) }
 
-    val energy by animateFloatAsState(
+    val energyState = animateFloatAsState(
         targetValue = if (isPlaying) 1f else 0.14f,
         animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessLow),
         label = "vizEnergy"
@@ -620,71 +626,85 @@ fun LiveMirroredVisualizer(
         while (true) {
             withInfiniteAnimationFrameNanos { frameNs ->
                 if (lastNs != 0L) {
-                    val dt = (frameNs - lastNs) / 1_000_000_000f
-                    phase = (phase + dt * 4.4f) % (PI.toFloat() * 200f)
+                    val dt = ((frameNs - lastNs) / 1_000_000_000f).coerceIn(0f, 0.05f)
+                    phaseState.floatValue = (phaseState.floatValue + dt * 4.4f) % (PI.toFloat() * 200f)
                 }
                 lastNs = frameNs
             }
         }
     }
 
-    Canvas(modifier = modifier) {
-        val barCount = 32
-        val half = barCount / 2
-        val gap = 3.5.dp.toPx()
-        val totalGap = gap * (barCount - 1)
-        val barW = ((size.width - totalGap) / barCount).coerceAtLeast(2f)
-        val cy = size.height * 0.5f
-        val maxHalfH = size.height * 0.44f
+    val hairlineColor = colors.hairline
 
-        // Subtle horizontal Japanese horizon axis
-        drawLine(
-            color = colors.hairline,
-            start = Offset(0f, cy),
-            end = Offset(size.width, cy),
-            strokeWidth = 0.8.dp.toPx()
-        )
+    Box(
+        modifier = modifier.drawWithCache {
+            val barCount = 32
+            val half = barCount / 2
+            val gap = 3.5.dp.toPx()
+            val totalGap = gap * (barCount - 1)
+            val barW = ((size.width - totalGap) / barCount).coerceAtLeast(2f)
+            val cy = size.height * 0.5f
+            val maxHalfH = size.height * 0.44f
+            val minHalfH = 4.dp.toPx()
+            val capGapPx = 5.dp.toPx()
+            val strokePx = 0.8.dp.toPx()
+            val cornerR = CornerRadius(barW / 2f, barW / 2f)
 
-        for (i in 0 until barCount) {
-            val distFromCenter = abs((i + 0.5f) - half) / half.toFloat()
-            val envelope = (1f - distFromCenter * 0.62f).coerceIn(0.22f, 1f)
-
-            val w1 = sin(phase * 1.15f + i * 0.46f)
-            val w2 = cos(phase * 1.92f - i * 0.28f) * 0.55f
-            val w3 = sin(phase * 3.05f + i * 0.88f) * 0.30f
-            val normalized = ((w1 + w2 + w3) * 0.34f + 0.54f).coerceIn(0.10f, 1f)
-
-            val barHalfH = (maxHalfH * normalized * envelope * energy).coerceAtLeast(4.dp.toPx())
-            val x = i * (barW + gap)
-
-            val barBrush = Brush.verticalGradient(
+            // Pre-cached full-span vertical gradient: 0 bytes/frame allocation!
+            val cachedBarBrush = Brush.verticalGradient(
                 colors = listOf(
                     secondaryColor.copy(alpha = 0.88f),
                     primaryColor,
                     secondaryColor.copy(alpha = 0.55f)
                 ),
-                startY = cy - barHalfH,
-                endY = cy + barHalfH
+                startY = cy - maxHalfH,
+                endY = cy + maxHalfH
             )
 
-            drawRoundRect(
-                brush = barBrush,
-                topLeft = Offset(x, cy - barHalfH),
-                size = Size(barW, barHalfH * 2f),
-                cornerRadius = CornerRadius(barW / 2f, barW / 2f)
-            )
+            onDrawBehind {
+                val phase = phaseState.floatValue
+                val energy = energyState.value
 
-            // Peak floating dot cap
-            if (energy > 0.3f) {
-                val capY = cy - barHalfH - 5.dp.toPx()
-                drawCircle(
-                    color = primaryColor.copy(alpha = 0.72f * envelope),
-                    radius = barW * 0.38f,
-                    center = Offset(x + barW / 2f, capY)
+                // Subtle horizontal Japanese horizon axis
+                drawLine(
+                    color = hairlineColor,
+                    start = Offset(0f, cy),
+                    end = Offset(size.width, cy),
+                    strokeWidth = strokePx
                 )
+
+                for (i in 0 until barCount) {
+                    val distFromCenter = abs((i + 0.5f) - half) / half.toFloat()
+                    val envelope = (1f - distFromCenter * 0.62f).coerceIn(0.22f, 1f)
+
+                    val w1 = sin(phase * 1.15f + i * 0.46f)
+                    val w2 = cos(phase * 1.92f - i * 0.28f) * 0.55f
+                    val w3 = sin(phase * 3.05f + i * 0.88f) * 0.30f
+                    val normalized = ((w1 + w2 + w3) * 0.34f + 0.54f).coerceIn(0.10f, 1f)
+
+                    val barHalfH = (maxHalfH * normalized * envelope * energy).coerceAtLeast(minHalfH)
+                    val x = i * (barW + gap)
+
+                    drawRoundRect(
+                        brush = cachedBarBrush,
+                        topLeft = Offset(x, cy - barHalfH),
+                        size = Size(barW, barHalfH * 2f),
+                        cornerRadius = cornerR
+                    )
+
+                    // Peak floating dot cap
+                    if (energy > 0.3f) {
+                        val capY = cy - barHalfH - capGapPx
+                        drawCircle(
+                            color = primaryColor.copy(alpha = 0.72f * envelope),
+                            radius = barW * 0.38f,
+                            center = Offset(x + barW / 2f, capY)
+                        )
+                    }
+                }
             }
         }
-    }
+    )
 }
 
 // =========================================================================================
@@ -1216,10 +1236,10 @@ fun ScrollToTopCapsule(
     ) {
         Box(
             modifier = Modifier
-                .size(42.dp)
+                .size(TakamuraTouch.min)
                 .clip(CircleShape)
-                .background(colors.surfaceElevated.copy(alpha = 0.94f))
-                .border(0.8.dp, colors.hairline, CircleShape)
+                .background(colors.surfaceElevated.copy(alpha = 0.92f))
+                .liquidGlassSurface(cornerRadius = 24.dp, rimWidth = 1.25.dp)
                 .bouncingClickable(scaleDown = 0.90f, onClick = onClick),
             contentAlignment = Alignment.Center
         ) {
@@ -1353,12 +1373,16 @@ fun StudioWaveformScrubber(
     val colors = LocalTakamuraColors.current
     val reducedMotion = LocalReducedMotion.current
     val view = LocalView.current
-    val density = androidx.compose.ui.platform.LocalDensity.current
+    val density = LocalDensity.current
 
     var isScrubbing by remember { mutableStateOf(false) }
+    var isFineScrub by remember { mutableStateOf(false) }
     var scrubFraction by remember { mutableFloatStateOf(0f) }
+    var dragStartY by remember { mutableFloatStateOf(0f) }
     var trackWidthPx by remember { mutableFloatStateOf(1f) }
+    var bubbleWidthPx by remember { mutableIntStateOf(0) }
     var lastHapticStep by remember { mutableIntStateOf(-1) }
+    val fineThresholdPx = with(density) { -36.dp.toPx() }
 
     // Deterministic organic waveform profile uniquely shaped per trackId (zero per-frame alloc)
     val bars = remember(trackId) {
@@ -1390,10 +1414,9 @@ fun StudioWaveformScrubber(
         0f
     }
 
-    Box(
+    Column(
         modifier = modifier
             .fillMaxWidth()
-            .height(52.dp)
             .pointerInput(durationMs) {
                 detectTapGestures { offset ->
                     val frac = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
@@ -1401,18 +1424,29 @@ fun StudioWaveformScrubber(
                     onSeekFraction(frac)
                 }
             }
-            .pointerInput(durationMs) {
+            .pointerInput(durationMs, fineThresholdPx) {
                 detectHorizontalDragGestures(
                     onDragStart = { offset ->
                         isScrubbing = true
+                        isFineScrub = false
+                        dragStartY = offset.y
                         scrubFraction = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
                         lastHapticStep = (scrubFraction * 24).toInt()
                     },
-                    onHorizontalDrag = { change, _ ->
+                    onHorizontalDrag = { change, dragAmount ->
                         change.consume()
-                        val frac = (change.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                        val dragY = change.position.y - dragStartY
+                        val nowFine = dragY < fineThresholdPx
+                        if (nowFine != isFineScrub) {
+                            isFineScrub = nowFine
+                            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                        }
+                        val widthPx = size.width.coerceAtLeast(1).toFloat()
+                        val speed = if (nowFine) 0.35f else 1.0f
+                        val frac = (scrubFraction + (dragAmount / widthPx) * speed).coerceIn(0f, 1f)
                         scrubFraction = frac
-                        val step = (frac * 24).toInt()
+                        val stepScale = if (nowFine) 64 else 24
+                        val step = (frac * stepScale).toInt()
                         if (step != lastHapticStep) {
                             lastHapticStep = step
                             view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
@@ -1421,30 +1455,49 @@ fun StudioWaveformScrubber(
                     onDragEnd = {
                         onSeekFraction(scrubFraction)
                         isScrubbing = false
+                        isFineScrub = false
                     },
-                    onDragCancel = { isScrubbing = false }
+                    onDragCancel = {
+                        isScrubbing = false
+                        isFineScrub = false
+                    }
                 )
             }
     ) {
-        if (isScrubbing) {
-            val previewMs = (scrubFraction * safeDur).toLong()
-            val xPx = (scrubFraction * trackWidthPx).toInt()
-            val bubbleX = (xPx - with(density) { 26.dp.roundToPx() })
-                .coerceIn(0, (trackWidthPx - with(density) { 54.dp.toPx() }).toInt().coerceAtLeast(0))
-            Box(
-                modifier = Modifier
-                    .offset { androidx.compose.ui.unit.IntOffset(bubbleX, -with(density) { 10.dp.roundToPx() }) }
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(colors.primaryButton)
-                    .padding(horizontal = 8.dp, vertical = 2.5.dp)
-            ) {
-                Text(
-                    text = com.takamura.domain.model.formatDuration(previewMs),
-                    color = colors.onPrimaryButton,
-                    fontSize = 11.sp,
-                    fontFamily = TakamuraMonoFont,
-                    fontWeight = FontWeight.Bold
-                )
+        // Dedicated top header lane: prevents negative-Y overlap & clips-free at LARGE font scale
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 24.dp),
+            contentAlignment = Alignment.CenterStart
+        ) {
+            if (isScrubbing) {
+                val previewMs = (scrubFraction * safeDur).toLong()
+                val formatted = formatDuration(previewMs)
+                val tooltipText = if (isFineScrub) "0.35× FINE · $formatted" else formatted
+                val xPx = (scrubFraction * trackWidthPx).toInt()
+                val maxBubbleX = (trackWidthPx.toInt() - bubbleWidthPx).coerceAtLeast(0)
+                val bubbleX = (xPx - bubbleWidthPx / 2).coerceIn(0, maxBubbleX)
+
+                Box(
+                    modifier = Modifier
+                        .offset { IntOffset(bubbleX, 0) }
+                        .wrapContentWidth(unbounded = false)
+                        .onSizeChanged { bubbleWidthPx = it.width }
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(if (isFineScrub) colors.accent else colors.primaryButton)
+                        .padding(horizontal = 8.dp, vertical = 2.5.dp)
+                ) {
+                    Text(
+                        text = tooltipText,
+                        color = if (isFineScrub) colors.onAccent else colors.onPrimaryButton,
+                        fontSize = 11.sp,
+                        fontFamily = TakamuraMonoFont,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
             }
         }
 
@@ -1452,9 +1505,8 @@ fun StudioWaveformScrubber(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(36.dp)
-                .align(Alignment.BottomCenter)
+                .onSizeChanged { trackWidthPx = it.width.toFloat().coerceAtLeast(1f) }
         ) {
-            trackWidthPx = size.width.coerceAtLeast(1f)
             val count = bars.size
             val gap = 2.2.dp.toPx()
             val barW = ((size.width - gap * (count - 1)) / count).coerceAtLeast(1.8f)
@@ -1493,7 +1545,7 @@ fun StudioWaveformScrubber(
             // Crisp playhead needle
             val playX = (displayFraction * size.width).coerceIn(2f, size.width - 2f)
             drawLine(
-                color = colors.textPrimary,
+                color = if (isFineScrub) colors.accent else colors.textPrimary,
                 start = Offset(playX, 1.dp.toPx()),
                 end = Offset(playX, size.height - 1.dp.toPx()),
                 strokeWidth = if (isScrubbing) 2.6.dp.toPx() else 1.8.dp.toPx(),

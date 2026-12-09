@@ -5,6 +5,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -13,6 +14,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.takamura.domain.model.PersistedDspSettings
 import com.takamura.domain.model.PersistedPlaybackSession
 import com.takamura.domain.model.PlayerStageStyle
+import com.takamura.domain.model.RepeatModeUi
 import com.takamura.domain.model.ReverbPresetUi
 import com.takamura.domain.model.ScrubberStyle
 import com.takamura.domain.model.SortOrder
@@ -20,10 +22,12 @@ import com.takamura.domain.model.ThemePreset
 import com.takamura.domain.model.UiFontScale
 import com.takamura.domain.model.UserPrefs
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 private val Context.takamuraPrefs: DataStore<Preferences> by preferencesDataStore("takamura_prefs_v4")
+private val Context.takamuraSession: DataStore<Preferences> by preferencesDataStore("takamura_session_v1")
 
 class PreferencesRepository(private val context: Context) {
 
@@ -44,7 +48,16 @@ class PreferencesRepository(private val context: Context) {
         val EXCLUDED_FOLDERS = stringSetPreferencesKey("excluded_folders")
         val SORT_ORDER = stringPreferencesKey("sort_order")
 
-        // Playback session restore keys
+        // v8.0 Pro Audio, Sleep, Queue & Visual keys
+        val AUDIO_BALANCE = floatPreferencesKey("audio_balance")
+        val MONO_DOWNMIX = booleanPreferencesKey("mono_downmix")
+        val LIVE_FFT_ENABLED = booleanPreferencesKey("live_fft_enabled")
+        val SLEEP_FADE_SEC = intPreferencesKey("sleep_fade_sec")
+        val SLEEP_SHAKE_TO_EXTEND = booleanPreferencesKey("sleep_shake_to_extend")
+        val INSERT_AFTER_LAST_QUEUED = booleanPreferencesKey("insert_after_last_queued")
+        val HOLOGRAPHIC_TILT_ENABLED = booleanPreferencesKey("holographic_tilt_enabled")
+
+        // Playback session restore keys (stored in takamura_session_v1; legacy fallback in takamura_prefs_v4)
         val LAST_QUEUE_IDS = stringPreferencesKey("last_queue_ids")
         val LAST_QUEUE_INDEX = intPreferencesKey("last_queue_index")
         val LAST_POSITION_MS = longPreferencesKey("last_position_ms")
@@ -58,6 +71,7 @@ class PreferencesRepository(private val context: Context) {
         val DSP_BASS = intPreferencesKey("dsp_bass")
         val DSP_LOUDNESS = intPreferencesKey("dsp_loudness")
         val DSP_REVERB = stringPreferencesKey("dsp_reverb")
+        val DSP_VIRTUALIZER = intPreferencesKey("dsp_virtualizer")
     }
 
     val prefs: Flow<UserPrefs> = context.takamuraPrefs.data.map { p ->
@@ -96,12 +110,18 @@ class PreferencesRepository(private val context: Context) {
             smoothFadeEnabled = p[Keys.SMOOTH_FADE] ?: true,
             minDurationSec = p[Keys.MIN_DURATION_SEC] ?: 20,
             excludedFolders = p[Keys.EXCLUDED_FOLDERS] ?: emptySet(),
-            sortOrder = sort
+            sortOrder = sort,
+            audioBalance = (p[Keys.AUDIO_BALANCE] ?: 0f).coerceIn(-1f, 1f),
+            monoDownmix = p[Keys.MONO_DOWNMIX] ?: false,
+            liveFftEnabled = p[Keys.LIVE_FFT_ENABLED] ?: true,
+            sleepFadeSec = (p[Keys.SLEEP_FADE_SEC] ?: 10).coerceIn(0, 60),
+            sleepShakeToExtend = p[Keys.SLEEP_SHAKE_TO_EXTEND] ?: false,
+            insertAfterLastQueued = p[Keys.INSERT_AFTER_LAST_QUEUED] ?: true,
+            holographicTiltEnabled = p[Keys.HOLOGRAPHIC_TILT_ENABLED] ?: true
         )
-    }
+    }.distinctUntilChanged()
 
-    suspend fun loadPlaybackSession(): PersistedPlaybackSession {
-        val p = context.takamuraPrefs.data.first()
+    private fun parsePlaybackSession(p: Preferences): PersistedPlaybackSession {
         val idsRaw = p[Keys.LAST_QUEUE_IDS].orEmpty()
         val ids = if (idsRaw.isBlank()) {
             emptyList()
@@ -109,8 +129,8 @@ class PreferencesRepository(private val context: Context) {
             idsRaw.split(',').mapNotNull { it.toLongOrNull() }
         }
         val rep = runCatching {
-            com.takamura.domain.model.RepeatModeUi.valueOf(p[Keys.LAST_REPEAT] ?: com.takamura.domain.model.RepeatModeUi.OFF.name)
-        }.getOrDefault(com.takamura.domain.model.RepeatModeUi.OFF)
+            RepeatModeUi.valueOf(p[Keys.LAST_REPEAT] ?: RepeatModeUi.OFF.name)
+        }.getOrDefault(RepeatModeUi.OFF)
 
         return PersistedPlaybackSession(
             queueTrackIds = ids,
@@ -121,15 +141,37 @@ class PreferencesRepository(private val context: Context) {
         )
     }
 
+    suspend fun loadPlaybackSession(): PersistedPlaybackSession {
+        val sessionPrefs = context.takamuraSession.data.first()
+        val parsed = parsePlaybackSession(sessionPrefs)
+        if (parsed.queueTrackIds.isNotEmpty()) {
+            return parsed
+        }
+        // One-time fallback read from legacy takamura_prefs_v4 if session store has no queue yet
+        val legacyPrefs = context.takamuraPrefs.data.first()
+        val legacy = parsePlaybackSession(legacyPrefs)
+        if (legacy.queueTrackIds.isNotEmpty()) {
+            savePlaybackSession(
+                queueIds = legacy.queueTrackIds,
+                index = legacy.currentIndex,
+                positionMs = legacy.positionMs,
+                shuffleEnabled = legacy.shuffleEnabled,
+                repeatMode = legacy.repeatMode
+            )
+            return legacy
+        }
+        return parsed
+    }
+
     suspend fun savePlaybackSession(
         queueIds: List<Long>,
         index: Int,
         positionMs: Long,
         shuffleEnabled: Boolean = false,
-        repeatMode: com.takamura.domain.model.RepeatModeUi = com.takamura.domain.model.RepeatModeUi.OFF
+        repeatMode: RepeatModeUi = RepeatModeUi.OFF
     ) {
         val trimmed = queueIds.take(400)
-        context.takamuraPrefs.edit {
+        context.takamuraSession.edit {
             it[Keys.LAST_QUEUE_IDS] = trimmed.joinToString(",")
             it[Keys.LAST_QUEUE_INDEX] = index.coerceAtLeast(0)
             it[Keys.LAST_POSITION_MS] = positionMs.coerceAtLeast(0L)
@@ -155,7 +197,8 @@ class PreferencesRepository(private val context: Context) {
             bandLevelsMb = bands,
             bassBoostStrength = (p[Keys.DSP_BASS] ?: 0).coerceIn(0, 1000),
             loudnessGainMb = (p[Keys.DSP_LOUDNESS] ?: 0).coerceIn(0, 1000),
-            reverbPreset = reverb
+            reverbPreset = reverb,
+            virtualizerStrength = (p[Keys.DSP_VIRTUALIZER] ?: 0).coerceIn(0, 1000)
         )
     }
 
@@ -167,7 +210,12 @@ class PreferencesRepository(private val context: Context) {
             it[Keys.DSP_BASS] = settings.bassBoostStrength
             it[Keys.DSP_LOUDNESS] = settings.loudnessGainMb
             it[Keys.DSP_REVERB] = settings.reverbPreset.name
+            it[Keys.DSP_VIRTUALIZER] = settings.virtualizerStrength.coerceIn(0, 1000)
         }
+    }
+
+    suspend fun setDspVirtualizer(strength: Int) {
+        context.takamuraPrefs.edit { it[Keys.DSP_VIRTUALIZER] = strength.coerceIn(0, 1000) }
     }
 
     suspend fun setAmoledBlack(enabled: Boolean) {
@@ -235,5 +283,33 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun setSortOrder(order: SortOrder) {
         context.takamuraPrefs.edit { it[Keys.SORT_ORDER] = order.name }
+    }
+
+    suspend fun setAudioBalance(balance: Float) {
+        context.takamuraPrefs.edit { it[Keys.AUDIO_BALANCE] = balance.coerceIn(-1f, 1f) }
+    }
+
+    suspend fun setMonoDownmix(enabled: Boolean) {
+        context.takamuraPrefs.edit { it[Keys.MONO_DOWNMIX] = enabled }
+    }
+
+    suspend fun setLiveFftEnabled(enabled: Boolean) {
+        context.takamuraPrefs.edit { it[Keys.LIVE_FFT_ENABLED] = enabled }
+    }
+
+    suspend fun setSleepFadeSec(seconds: Int) {
+        context.takamuraPrefs.edit { it[Keys.SLEEP_FADE_SEC] = seconds.coerceIn(0, 60) }
+    }
+
+    suspend fun setSleepShakeToExtend(enabled: Boolean) {
+        context.takamuraPrefs.edit { it[Keys.SLEEP_SHAKE_TO_EXTEND] = enabled }
+    }
+
+    suspend fun setInsertAfterLastQueued(enabled: Boolean) {
+        context.takamuraPrefs.edit { it[Keys.INSERT_AFTER_LAST_QUEUED] = enabled }
+    }
+
+    suspend fun setHolographicTiltEnabled(enabled: Boolean) {
+        context.takamuraPrefs.edit { it[Keys.HOLOGRAPHIC_TILT_ENABLED] = enabled }
     }
 }

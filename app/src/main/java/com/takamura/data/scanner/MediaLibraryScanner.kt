@@ -5,11 +5,15 @@ import android.content.ContentUris
 import android.content.Context
 import android.content.pm.PackageManager
 import android.database.ContentObserver
+import android.media.AudioFormat
+import android.media.MediaExtractor
+import android.media.MediaFormat
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
 import androidx.core.content.ContextCompat
+import com.takamura.domain.model.AudioStreamInfo
 import com.takamura.domain.model.LyricLine
 import com.takamura.domain.model.Track
 import kotlinx.coroutines.Dispatchers
@@ -24,6 +28,7 @@ import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.RandomAccessFile
+import java.nio.charset.Charset
 
 class MediaLibraryScanner(private val context: Context) {
 
@@ -84,7 +89,8 @@ class MediaLibraryScanner(private val context: Context) {
             MediaStore.Audio.Media.DATA
         )
 
-        val selection = "${MediaStore.Audio.Media.IS_MUSIC} != 0 OR ${MediaStore.Audio.Media.DURATION} >= 15000"
+        val selection = "(${MediaStore.Audio.Media.IS_MUSIC} != 0 OR ${MediaStore.Audio.Media.DURATION} >= 15000) " +
+            "AND ${MediaStore.Audio.Media.IS_TRASHED} = 0 AND ${MediaStore.Audio.Media.IS_PENDING} = 0"
         val sortOrder = "${MediaStore.Audio.Media.TITLE} COLLATE NOCASE ASC"
 
         runCatching {
@@ -268,16 +274,119 @@ class MediaLibraryScanner(private val context: Context) {
     }
 
     private fun extractLrcTimestampsFromBytes(bytes: ByteArray, length: Int): String? {
-        // Look for UTF-8 or UTF-16 LRC timestamp blocks like [00:12.34] embedded inside audio tags
-        val utf8 = String(bytes, 0, length, Charsets.UTF_8)
-        val matchIdx = LRC_TAG_REGEX.find(utf8)?.range?.first
-        if (matchIdx != null) {
-            val slice = utf8.substring(matchIdx, minOf(utf8.length, matchIdx + 16_384))
-                .takeWhile { it != '\u0000' }
-            val lines = slice.lines().filter { LRC_TAG_REGEX.containsMatchIn(it) }
-            if (lines.size >= 3) return lines.joinToString("\n")
+        // 1. Standard UTF-8 / ASCII LRC timestamp scan
+        scanLrcInDecodedString(String(bytes, 0, length, Charsets.UTF_8))?.let { return it }
+
+        // 2. Fallback UTF-16LE & UTF-16BE scans (check both even and odd byte alignments for ID3v2 USLT frames)
+        val utf16Charsets = arrayOf(Charsets.UTF_16LE, Charsets.UTF_16BE)
+        for (cs in utf16Charsets) {
+            for (offset in 0..1) {
+                val alignedLen = ((length - offset) / 2) * 2
+                if (alignedLen >= 16) {
+                    decodeAndScanLrc(bytes, offset, alignedLen, cs)?.let { return it }
+                }
+            }
         }
         return null
+    }
+
+    private fun decodeAndScanLrc(bytes: ByteArray, offset: Int, length: Int, charset: Charset): String? {
+        val decoded = runCatching { String(bytes, offset, length, charset) }.getOrNull() ?: return null
+        return scanLrcInDecodedString(decoded)
+    }
+
+    private fun scanLrcInDecodedString(text: String): String? {
+        val matchIdx = LRC_TAG_REGEX.find(text)?.range?.first ?: return null
+        val slice = text.substring(matchIdx, minOf(text.length, matchIdx + 16_384))
+            .takeWhile { it != '\u0000' }
+        val lines = slice.lines().filter { LRC_TAG_REGEX.containsMatchIn(it) }
+        return if (lines.size >= 3) lines.joinToString("\n") else null
+    }
+
+    suspend fun inspectAudioStream(track: Track): AudioStreamInfo = withContext(Dispatchers.IO) {
+        val extractor = MediaExtractor()
+        try {
+            val initialized = runCatching {
+                extractor.setDataSource(context, track.contentUri, null)
+                true
+            }.getOrDefault(false)
+
+            if (!initialized && track.filePath.isNotBlank()) {
+                runCatching { extractor.setDataSource(track.filePath) }
+            }
+
+            var audioFormat: MediaFormat? = null
+            for (i in 0 until extractor.trackCount) {
+                val fmt = extractor.getTrackFormat(i)
+                val mime = fmt.getString(MediaFormat.KEY_MIME).orEmpty()
+                if (mime.startsWith("audio/", ignoreCase = true)) {
+                    audioFormat = fmt
+                    break
+                }
+            }
+
+            if (audioFormat == null) {
+                return@withContext AudioStreamInfo(codecProfile = track.codecLabel)
+            }
+
+            val sampleRateHz = if (audioFormat.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
+                audioFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+            } else {
+                0
+            }
+
+            val channelCount = if (audioFormat.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
+                audioFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+            } else {
+                0
+            }
+
+            val mime = audioFormat.getString(MediaFormat.KEY_MIME).orEmpty().lowercase()
+            val codecProfile = when {
+                mime.contains("alac") -> "ALAC"
+                mime.contains("flac") -> "FLAC"
+                mime.contains("raw") || mime.contains("wav") -> "PCM WAV"
+                mime.contains("mp4a") || mime.contains("aac") -> "AAC"
+                mime.contains("opus") -> "OPUS"
+                mime.contains("vorbis") -> "OGG Vorbis"
+                mime.contains("mpeg") -> "MP3"
+                mime.contains("ac3") || mime.contains("eac3") -> "Dolby Audio"
+                mime.contains("dsd") || mime.contains("dsf") -> "DSD"
+                else -> track.codecLabel
+            }
+
+            var bitDepth = 0
+            if (audioFormat.containsKey("bits-per-sample")) {
+                bitDepth = runCatching { audioFormat.getInteger("bits-per-sample") }.getOrDefault(0)
+            }
+            if (bitDepth <= 0 && audioFormat.containsKey(MediaFormat.KEY_PCM_ENCODING)) {
+                bitDepth = when (runCatching { audioFormat.getInteger(MediaFormat.KEY_PCM_ENCODING) }.getOrDefault(0)) {
+                    AudioFormat.ENCODING_PCM_8BIT -> 8
+                    AudioFormat.ENCODING_PCM_16BIT -> 16
+                    AudioFormat.ENCODING_PCM_24BIT_PACKED -> 24
+                    AudioFormat.ENCODING_PCM_32BIT, AudioFormat.ENCODING_PCM_FLOAT -> 32
+                    else -> 0
+                }
+            }
+            val isLosslessStream = codecProfile == "FLAC" || codecProfile == "ALAC" || codecProfile == "PCM WAV"
+            if (bitDepth <= 0 && isLosslessStream) {
+                bitDepth = 16
+            }
+
+            val isHiRes = (bitDepth >= 24) || (sampleRateHz > 48_000)
+
+            AudioStreamInfo(
+                sampleRateHz = sampleRateHz,
+                bitDepth = bitDepth,
+                channelCount = channelCount,
+                codecProfile = codecProfile,
+                isHiRes = isHiRes
+            )
+        } catch (_: Throwable) {
+            AudioStreamInfo(codecProfile = track.codecLabel)
+        } finally {
+            runCatching { extractor.release() }
+        }
     }
 
     companion object {

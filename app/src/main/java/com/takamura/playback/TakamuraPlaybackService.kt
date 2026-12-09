@@ -1,14 +1,19 @@
 package com.takamura.playback
 
 import android.app.PendingIntent
+import android.content.Context
 import android.content.Intent
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
+import androidx.media3.common.AuxEffectInfo
 import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
 import com.takamura.MainActivity
@@ -21,6 +26,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 
 @OptIn(UnstableApi::class)
 class TakamuraPlaybackService : MediaLibraryService() {
@@ -39,7 +45,22 @@ class TakamuraPlaybackService : MediaLibraryService() {
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
             .build()
 
-        val exo = ExoPlayer.Builder(this)
+        val fftProcessor = TakamuraFftAudioProcessor()
+        val renderersFactory = object : DefaultRenderersFactory(this) {
+            override fun buildAudioSink(
+                context: Context,
+                enableFloatOutput: Boolean,
+                enableAudioOutputPlaybackParameters: Boolean
+            ): AudioSink {
+                return DefaultAudioSink.Builder(context)
+                    .setEnableFloatOutput(enableFloatOutput)
+                    .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParameters)
+                    .setAudioProcessors(arrayOf(fftProcessor))
+                    .build()
+            }
+        }
+
+        val exo = ExoPlayer.Builder(this, renderersFactory)
             .setAudioAttributes(audioAttributes, true)
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_LOCAL)
@@ -55,9 +76,39 @@ class TakamuraPlaybackService : MediaLibraryService() {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 if (isPlaying && exo.audioSessionId > 0) {
                     fx.attachToSession(exo.audioSessionId)
+                } else if (!isPlaying) {
+                    TakamuraAudioTap.clearSignal()
                 }
             }
         })
+
+        // Route auxiliary PresetReverb bus safely on ExoPlayer
+        serviceScope.launch {
+            fx.activeAuxEffectId.collect { auxId ->
+                runCatching {
+                    if (auxId != null && auxId > 0) {
+                        exo.setAuxEffectInfo(AuxEffectInfo(auxId, 1f))
+                    } else {
+                        exo.setAuxEffectInfo(AuxEffectInfo(AuxEffectInfo.NO_AUX_EFFECT_ID, 0f))
+                    }
+                }
+            }
+        }
+
+        // Sync live stereo balance, mono downmix, and live FFT tap preferences
+        serviceScope.launch {
+            app.container.prefsRepo.prefs
+                .map { Triple(it.audioBalance, it.monoDownmix, it.liveFftEnabled) }
+                .distinctUntilChanged()
+                .collect { (balance, mono, liveFft) ->
+                    TakamuraAudioTap.balance = balance
+                    TakamuraAudioTap.monoDownmix = mono
+                    TakamuraAudioTap.fftEnabled = liveFft
+                    if (!liveFft) {
+                        TakamuraAudioTap.clearSignal()
+                    }
+                }
+        }
 
         // Live Skip-Silence Audio Processor control
         serviceScope.launch {
@@ -69,13 +120,18 @@ class TakamuraPlaybackService : MediaLibraryService() {
                 }
         }
 
-        // Smart DSP <-> Hardware Offload handshake
+        // Smart DSP / Balance / Mono / FFT <-> Hardware Offload handshake
         serviceScope.launch {
             combine(
                 app.container.prefsRepo.prefs,
                 fx.state
             ) { prefs, eqState ->
-                prefs.audioOffloadEnabled && !eqState.enabled && !prefs.skipSilenceEnabled
+                val needsPcmPipeline = eqState.enabled ||
+                    prefs.skipSilenceEnabled ||
+                    abs(prefs.audioBalance) > 0.005f ||
+                    prefs.monoDownmix ||
+                    prefs.liveFftEnabled
+                prefs.audioOffloadEnabled && !needsPcmPipeline
             }
                 .distinctUntilChanged()
                 .collect { useOffload ->
@@ -129,6 +185,7 @@ class TakamuraPlaybackService : MediaLibraryService() {
 
     override fun onDestroy() {
         serviceScope.cancel()
+        TakamuraAudioTap.clearSignal()
         val app = application as TakamuraApp
         app.container.audioEffectsController.release()
         mediaLibrarySession?.run {
