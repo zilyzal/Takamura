@@ -14,6 +14,7 @@ import com.takamura.domain.model.PersistedDspSettings
 import com.takamura.domain.model.PersistedPlaybackSession
 import com.takamura.domain.model.PlayerStageStyle
 import com.takamura.domain.model.ReverbPresetUi
+import com.takamura.domain.model.ScrubberStyle
 import com.takamura.domain.model.SortOrder
 import com.takamura.domain.model.ThemePreset
 import com.takamura.domain.model.UiFontScale
@@ -32,6 +33,8 @@ class PreferencesRepository(private val context: Context) {
         val UI_FONT_SCALE = stringPreferencesKey("ui_font_scale")
         val FLUID_SHADER = booleanPreferencesKey("fluid_shader")
         val WAVY_SEEKBAR = booleanPreferencesKey("wavy_seekbar")
+        val SCRUBBER_STYLE = stringPreferencesKey("scrubber_style")
+        val DATE_HEADERS = booleanPreferencesKey("date_headers_enabled")
         val STAGE_STYLE = stringPreferencesKey("stage_style")
         val PITCH_LOCKED = booleanPreferencesKey("pitch_locked_speed")
         val AUDIO_OFFLOAD = booleanPreferencesKey("audio_offload")
@@ -70,6 +73,10 @@ class PreferencesRepository(private val context: Context) {
             UiFontScale.valueOf(p[Keys.UI_FONT_SCALE] ?: UiFontScale.AUTO.name)
         }.getOrDefault(UiFontScale.AUTO)
 
+        val scrubber = runCatching {
+            ScrubberStyle.valueOf(p[Keys.SCRUBBER_STYLE] ?: ScrubberStyle.WAVEFORM.name)
+        }.getOrDefault(ScrubberStyle.WAVEFORM)
+
         val stage = runCatching {
             PlayerStageStyle.valueOf(p[Keys.STAGE_STYLE] ?: PlayerStageStyle.ARTWORK.name)
         }.getOrDefault(PlayerStageStyle.ARTWORK)
@@ -80,6 +87,8 @@ class PreferencesRepository(private val context: Context) {
             uiFontScale = fontScale,
             fluidShaderEnabled = p[Keys.FLUID_SHADER] ?: true,
             wavySeekbarEnabled = p[Keys.WAVY_SEEKBAR] ?: true,
+            scrubberStyle = scrubber,
+            dateHeadersEnabled = p[Keys.DATE_HEADERS] ?: true,
             defaultStageStyle = stage,
             pitchLockedSpeed = p[Keys.PITCH_LOCKED] ?: true,
             audioOffloadEnabled = p[Keys.AUDIO_OFFLOAD] ?: false,
@@ -179,6 +188,14 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun setWavySeekbar(enabled: Boolean) {
         context.takamuraPrefs.edit { it[Keys.WAVY_SEEKBAR] = enabled }
+    }
+
+    suspend fun setScrubberStyle(style: ScrubberStyle) {
+        context.takamuraPrefs.edit { it[Keys.SCRUBBER_STYLE] = style.name }
+    }
+
+    suspend fun setDateHeadersEnabled(enabled: Boolean) {
+        context.takamuraPrefs.edit { it[Keys.DATE_HEADERS] = enabled }
     }
 
     suspend fun setDefaultStageStyle(style: PlayerStageStyle) {

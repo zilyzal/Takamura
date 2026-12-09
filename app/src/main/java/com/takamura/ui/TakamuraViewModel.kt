@@ -50,7 +50,9 @@ data class LibraryUiState(
     val artists: List<Artist> = emptyList(),
     val folders: List<MusicFolder> = emptyList(),
     val playlists: List<Playlist> = emptyList(),
+    val topArtists: List<com.takamura.domain.model.ArtistStat> = emptyList(),
     val totalDurationMs: Long = 0L,
+    val totalStorageBytes: Long = 0L,
     val totalPlayCount: Int = 0,
     val searchQuery: String = "",
     val sortOrder: SortOrder = SortOrder.TITLE,
@@ -181,7 +183,20 @@ class TakamuraViewModel(private val container: AppContainer) : ViewModel() {
         val freshlyAdded = latest.take(18)
         val lossless = tracks.filter { it.isLossless }
         val totalDuration = tracks.sumOf { it.durationMs }
+        val totalStorage = tracks.sumOf { it.sizeBytes }
         val totalPlays = tracks.sumOf { it.playCount }
+        val topArtists = tracks
+            .groupBy { it.artist.ifBlank { "Unknown Artist" } }
+            .map { (name, list) ->
+                com.takamura.domain.model.ArtistStat(
+                    name = name,
+                    playCount = list.sumOf { it.playCount },
+                    trackCount = list.size,
+                    representativeTrack = list.maxByOrNull { it.playCount } ?: list.firstOrNull()
+                )
+            }
+            .sortedWith(compareByDescending<com.takamura.domain.model.ArtistStat> { it.playCount }.thenByDescending { it.trackCount })
+            .take(6)
 
         LibraryUiState(
             allTracks = tracks,
@@ -198,7 +213,9 @@ class TakamuraViewModel(private val container: AppContainer) : ViewModel() {
             artists = repo.deriveArtists(tracks),
             folders = repo.deriveFolders(tracks),
             playlists = playlists,
+            topArtists = topArtists,
             totalDurationMs = totalDuration,
+            totalStorageBytes = totalStorage,
             totalPlayCount = totalPlays,
             searchQuery = query,
             sortOrder = prefs.sortOrder,
@@ -386,6 +403,17 @@ class TakamuraViewModel(private val container: AppContainer) : ViewModel() {
         postNotice("Saved ${trackIds.size} tracks to \"$name\"")
     }
 
+    // Custom Offline Lyrics
+    suspend fun readCustomLyricsRaw(trackId: Long): String = repo.readCustomLyricsRaw(trackId)
+
+    fun saveCustomLyrics(trackId: Long, rawText: String) = viewModelScope.launch {
+        val ok = repo.saveCustomLyrics(trackId, rawText)
+        if (ok) {
+            playback.reloadCurrentLyrics()
+            postNotice(if (rawText.isBlank()) "Custom lyrics cleared" else "Lyrics saved offline")
+        }
+    }
+
     // Sound Studio & DSP
     fun setEqEnabled(enabled: Boolean) = fx.setEnabled(enabled)
     fun applyEqPreset(index: Int) = fx.applyPreset(index)
@@ -393,6 +421,13 @@ class TakamuraViewModel(private val container: AppContainer) : ViewModel() {
     fun setBassBoost(strength: Int) = fx.setBassBoost(strength)
     fun setLoudnessGain(gainMb: Int) = fx.setLoudnessGain(gainMb)
     fun setReverbPreset(preset: ReverbPresetUi) = fx.setReverbPreset(preset)
+    fun resetEqToFlat() {
+        fx.applyPreset(0)
+        fx.setBassBoost(0)
+        fx.setLoudnessGain(0)
+        fx.setReverbPreset(ReverbPresetUi.OFF)
+        postNotice("Sound Studio reset to Flat")
+    }
 
     // Preferences
     fun setAmoledBlack(enabled: Boolean) = viewModelScope.launch { repo.prefsRepo.setAmoledBlack(enabled) }
@@ -400,6 +435,8 @@ class TakamuraViewModel(private val container: AppContainer) : ViewModel() {
     fun setUiFontScale(scale: com.takamura.domain.model.UiFontScale) = viewModelScope.launch { repo.prefsRepo.setUiFontScale(scale) }
     fun setFluidShader(enabled: Boolean) = viewModelScope.launch { repo.prefsRepo.setFluidShader(enabled) }
     fun setWavySeekbar(enabled: Boolean) = viewModelScope.launch { repo.prefsRepo.setWavySeekbar(enabled) }
+    fun setScrubberStyle(style: com.takamura.domain.model.ScrubberStyle) = viewModelScope.launch { repo.prefsRepo.setScrubberStyle(style) }
+    fun setDateHeadersEnabled(enabled: Boolean) = viewModelScope.launch { repo.prefsRepo.setDateHeadersEnabled(enabled) }
     fun setDefaultStageStyle(style: PlayerStageStyle) = viewModelScope.launch { repo.prefsRepo.setDefaultStageStyle(style) }
     fun setPitchLockedSpeed(enabled: Boolean) = viewModelScope.launch { repo.prefsRepo.setPitchLockedSpeed(enabled) }
     fun setAudioOffload(enabled: Boolean) = viewModelScope.launch { repo.prefsRepo.setAudioOffload(enabled) }

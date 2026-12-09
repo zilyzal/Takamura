@@ -532,6 +532,11 @@ class PlaybackController(
         _metaState.update { it.copy(sleepTimerRemainingMs = 0L, sleepAfterCurrentTrack = true) }
     }
 
+    fun reloadCurrentLyrics() {
+        val currentId = _metaState.value.currentTrack?.id ?: return
+        loadLyricsForCurrent(currentId)
+    }
+
     private fun loadLyricsForCurrent(trackId: Long) {
         val track = trackLookup[trackId] ?: currentQueueTracks.firstOrNull { it.id == trackId } ?: return
         _metaState.update { it.copy(lyrics = emptyList(), isSyncedLyrics = false, lyricOffsetMs = 0L) }
@@ -573,7 +578,7 @@ class PlaybackController(
 
                     delay(75L)
                 } else {
-                    delay(300L)
+                    delay(800L)
                 }
             }
         }

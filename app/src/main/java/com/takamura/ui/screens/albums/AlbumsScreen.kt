@@ -266,11 +266,56 @@ fun AlbumsScreen(
                         }
 
                         CrateMode.PLAYLISTS -> {
+                            val smartCrates = remember(library.mostPlayed, library.forgottenGems, library.recentlyPlayed, library.losslessTracks) {
+                                listOf(
+                                    Triple("Most Played", "最多", library.mostPlayed),
+                                    Triple("Forgotten Gems", "未聴", library.forgottenGems),
+                                    Triple("Recently Played", "履歴", library.recentlyPlayed),
+                                    Triple("Lossless Hi-Res", "高音質", library.losslessTracks)
+                                ).filter { it.third.isNotEmpty() }
+                            }
+
                             Column(modifier = Modifier.fillMaxSize()) {
+                                if (smartCrates.isNotEmpty()) {
+                                    LazyRow(
+                                        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        items(smartCrates, key = { it.first }) { (title, jp, list) ->
+                                            Row(
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(14.dp))
+                                                    .background(colors.surface)
+                                                    .border(0.7.dp, colors.hairline, RoundedCornerShape(14.dp))
+                                                    .bouncingClickable(scaleDown = 0.95f) {
+                                                        onPlayTracks(list, 0, false)
+                                                    }
+                                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(30.dp)
+                                                        .clip(CircleShape)
+                                                        .background(colors.accent.copy(alpha = 0.14f)),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Icon(Icons.Rounded.PlayArrow, null, tint = colors.accent, modifier = Modifier.size(18.dp))
+                                                }
+                                                Column {
+                                                    Text(title, color = colors.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                                    Text("$jp · ${list.size} tracks", color = colors.textMuted, fontFamily = TakamuraMonoFont, fontSize = 10.sp, maxLines = 1)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 18.dp, vertical = 10.dp),
+                                        .padding(horizontal = 18.dp, vertical = 6.dp),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {

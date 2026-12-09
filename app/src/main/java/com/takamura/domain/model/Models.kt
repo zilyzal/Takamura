@@ -22,7 +22,8 @@ enum class RepeatModeUi {
 enum class PlayerStageStyle(val label: String, val jpLabel: String, val subtitle: String) {
     ARTWORK("Sleeve", "盤面", "3D perspective album deck with swipe queue"),
     VINYL("Turntable", "円盤", "Interactive finger-scratchable 33⅓ RPM vinyl"),
-    VISUALIZER("Waves", "音波", "Live 32-bar symmetrical kinetic soundwave")
+    VISUALIZER("Waves", "音波", "Live 32-bar symmetrical kinetic soundwave"),
+    AURORA("Aurora", "絹波", "Live AGSL flowing silk acoustic ribbon shader")
 }
 
 enum class ThemePreset(
@@ -257,6 +258,20 @@ enum class UiFontScale(val label: String, val scaleOverride: Float?) {
     LARGE("Large", 1.14f)
 }
 
+enum class ScrubberStyle(val label: String, val jpLabel: String) {
+    WAVEFORM("Studio Bars", "波形"),
+    HARMONIC("Harmonic", "音波"),
+    MINIMAL("Clean Line", "静線")
+}
+
+@Immutable
+data class ArtistStat(
+    val name: String,
+    val playCount: Int,
+    val trackCount: Int,
+    val representativeTrack: Track?
+)
+
 @Immutable
 data class UserPrefs(
     val amoledBlack: Boolean = true,
@@ -264,6 +279,8 @@ data class UserPrefs(
     val uiFontScale: UiFontScale = UiFontScale.AUTO,
     val fluidShaderEnabled: Boolean = true,
     val wavySeekbarEnabled: Boolean = true,
+    val scrubberStyle: ScrubberStyle = ScrubberStyle.WAVEFORM,
+    val dateHeadersEnabled: Boolean = true,
     val defaultStageStyle: PlayerStageStyle = PlayerStageStyle.ARTWORK,
     val pitchLockedSpeed: Boolean = true,
     val audioOffloadEnabled: Boolean = false,

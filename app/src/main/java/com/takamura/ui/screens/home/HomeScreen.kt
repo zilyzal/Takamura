@@ -66,6 +66,7 @@ fun HomeScreen(
     library: LibraryUiState,
     playback: PlaybackMetaState,
     selectedTrackIds: Set<Long>,
+    dateHeadersEnabled: Boolean,
     bottomPadding: Dp,
     onPlayTrackList: (List<Track>, Int, Boolean) -> Unit,
     onTrackMore: (Track) -> Unit,
@@ -89,6 +90,33 @@ fun HomeScreen(
         }
     }
 
+    // Precompute date bucket label per index only when in Latest filter + enabled
+    val bucketLabels = remember(displayedTracks, activeFilter, dateHeadersEnabled) {
+        if (!dateHeadersEnabled || activeFilter != LatestFeedFilter.LATEST) {
+            emptyMap<Int, String>()
+        } else {
+            val nowSec = System.currentTimeMillis() / 1000L
+            val daySec = 86_400L
+            var lastBucket = ""
+            val map = HashMap<Int, String>()
+            displayedTracks.forEachIndexed { idx, t ->
+                val ageSec = (nowSec - t.dateAddedSec).coerceAtLeast(0L)
+                val bucket = when {
+                    t.dateAddedSec <= 0L -> "ARCHIVE · 書庫"
+                    ageSec < daySec -> "TODAY · 今日"
+                    ageSec < daySec * 7 -> "THIS WEEK · 今週"
+                    ageSec < daySec * 30 -> "THIS MONTH · 今月"
+                    else -> "EARLIER · 以前"
+                }
+                if (bucket != lastBucket) {
+                    map[idx] = bucket
+                    lastBucket = bucket
+                }
+            }
+            map
+        }
+    }
+
     androidx.compose.runtime.LaunchedEffect(displayedTracks) {
         onVisibleTracksChanged(displayedTracks)
     }
@@ -107,7 +135,7 @@ fun HomeScreen(
             contentAlignment = Alignment.Center
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("風", color = colors.accent, fontSize = 30.sp, fontWeight = FontWeight.Bold)
+                Text("雅", color = colors.accent, fontSize = 30.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(10.dp))
                 Text("No Local Music Found", color = colors.textPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(6.dp))
@@ -254,27 +282,45 @@ fun HomeScreen(
                     contentPadding = PaddingValues(bottom = bottomPadding)
                 ) {
                     itemsIndexed(displayedTracks, key = { _, t -> t.id }) { idx, track ->
+                        val dateHeader = bucketLabels[idx]
                         val selected = track.id in selectedTrackIds
-                        TrackRowItem(
-                            track = track,
-                            isCurrent = playback.currentTrack?.id == track.id,
-                            isPlaying = playback.isPlaying,
-                            isSelectionMode = isSelectionMode,
-                            isSelected = selected,
-                            onClick = {
-                                if (isSelectionMode) {
-                                    onToggleSelectTrack(track.id)
-                                } else {
-                                    onPlayTrackList(displayedTracks, idx, false)
-                                }
-                            },
-                            onLongClick = { onToggleSelectTrack(track.id) },
-                            onMoreClick = { onTrackMore(track) },
-                            onPlayNext = { onPlayNext(track) },
-                            onToggleFavorite = { onToggleFavorite(track) },
-                            showDivider = idx < displayedTracks.lastIndex,
-                            modifier = Modifier.animateItem()
-                        )
+                        Column(modifier = Modifier.animateItem()) {
+                            if (dateHeader != null) {
+                                Text(
+                                    text = dateHeader,
+                                    color = colors.textMuted,
+                                    fontFamily = TakamuraMonoFont,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 1.1.sp,
+                                    modifier = Modifier.padding(
+                                        start = 18.dp,
+                                        end = 18.dp,
+                                        top = if (idx == 0) 6.dp else 16.dp,
+                                        bottom = 4.dp
+                                    )
+                                )
+                            }
+                            TrackRowItem(
+                                track = track,
+                                isCurrent = playback.currentTrack?.id == track.id,
+                                isPlaying = playback.isPlaying,
+                                isSelectionMode = isSelectionMode,
+                                isSelected = selected,
+                                onClick = {
+                                    if (isSelectionMode) {
+                                        onToggleSelectTrack(track.id)
+                                    } else {
+                                        onPlayTrackList(displayedTracks, idx, false)
+                                    }
+                                },
+                                onLongClick = { onToggleSelectTrack(track.id) },
+                                onMoreClick = { onTrackMore(track) },
+                                onPlayNext = { onPlayNext(track) },
+                                onToggleFavorite = { onToggleFavorite(track) },
+                                showDivider = idx < displayedTracks.lastIndex && !bucketLabels.containsKey(idx + 1)
+                            )
+                        }
                     }
                 }
 

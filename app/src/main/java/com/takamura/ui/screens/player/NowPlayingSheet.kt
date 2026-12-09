@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -47,8 +48,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.Forward10
 import androidx.compose.material.icons.rounded.GraphicEq
@@ -66,6 +69,8 @@ import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.ViewCarousel
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -83,6 +88,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -102,6 +108,7 @@ import com.takamura.domain.model.PlaybackMetaState
 import com.takamura.domain.model.PlayerStageStyle
 import com.takamura.domain.model.RepeatModeUi
 import com.takamura.domain.model.ReverbPresetUi
+import com.takamura.domain.model.ScrubberStyle
 import com.takamura.domain.model.Track
 import com.takamura.domain.model.UserPrefs
 import com.takamura.domain.model.formatDuration
@@ -123,7 +130,9 @@ import com.takamura.ui.motion.InteractiveScratchVinyl
 import com.takamura.ui.motion.LiveMirroredVisualizer
 import com.takamura.ui.motion.MirageSilkBackdrop
 import com.takamura.ui.motion.MirageSmokeAura
+import com.takamura.ui.motion.MiyabiFlowRibbonStage
 import com.takamura.ui.motion.RollingDigitText
+import com.takamura.ui.motion.StudioWaveformScrubber
 import com.takamura.ui.motion.prismalSpecularRim
 import com.takamura.ui.motion.prismalTouchRipple
 import com.takamura.ui.theme.LocalReducedMotion
@@ -145,6 +154,7 @@ fun NowPlayingSheet(
     onDragDownEnd: (Float) -> Unit,
     onPredictiveBackProgress: (Float) -> Unit,
     onCollapse: () -> Unit,
+    onOpenArtist: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val colors = LocalTakamuraColors.current
@@ -277,11 +287,12 @@ fun NowPlayingSheet(
                         }
                     }
 
-                    // 3-Way Live Visual Mode Button (Sleeve -> Turntable -> Waves)
+                    // 4-Way Live Visual Mode Button (Sleeve -> Turntable -> Waves -> Aurora)
                     val modeIcon = when (stageStyle) {
                         PlayerStageStyle.ARTWORK -> Icons.Rounded.ViewCarousel
                         PlayerStageStyle.VINYL -> Icons.Rounded.Album
                         PlayerStageStyle.VISUALIZER -> Icons.Rounded.GraphicEq
+                        PlayerStageStyle.AURORA -> Icons.Rounded.AutoAwesome
                     }
                     Box(
                         modifier = Modifier
@@ -292,7 +303,8 @@ fun NowPlayingSheet(
                                 stageStyle = when (stageStyle) {
                                     PlayerStageStyle.ARTWORK -> PlayerStageStyle.VINYL
                                     PlayerStageStyle.VINYL -> PlayerStageStyle.VISUALIZER
-                                    PlayerStageStyle.VISUALIZER -> PlayerStageStyle.ARTWORK
+                                    PlayerStageStyle.VISUALIZER -> PlayerStageStyle.AURORA
+                                    PlayerStageStyle.AURORA -> PlayerStageStyle.ARTWORK
                                 }
                                 activeMode = 0
                             },
@@ -347,7 +359,8 @@ fun NowPlayingSheet(
                             onShowInspector = { showInspector = true },
                             onShowEq = { showEqSheet = true },
                             onShowSpeed = { showSpeedSheet = true },
-                            onShowSleep = { showSleepSheet = true }
+                            onShowSleep = { showSleepSheet = true },
+                            onOpenArtist = onOpenArtist
                         )
                     }
                 }
@@ -378,7 +391,8 @@ fun NowPlayingSheet(
                     onShowInspector = { showInspector = true },
                     onShowEq = { showEqSheet = true },
                     onShowSpeed = { showSpeedSheet = true },
-                    onShowSleep = { showSleepSheet = true }
+                    onShowSleep = { showSleepSheet = true },
+                    onOpenArtist = onOpenArtist
                 )
             }
         }
@@ -556,6 +570,57 @@ private fun CenterDynamicStage(
                             }
                         }
 
+                        PlayerStageStyle.AURORA -> {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .aspectRatio(1.05f)
+                                    .clip(RoundedCornerShape(24.dp))
+                                    .prismalSpecularRim(cornerRadius = 24.dp, borderWidth = 1.2.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                MiyabiFlowRibbonStage(
+                                    isPlaying = playback.isPlaying,
+                                    primaryColor = colors.accent,
+                                    secondaryColor = colors.accentSecondary,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                                    modifier = Modifier.padding(20.dp)
+                                ) {
+                                    AlbumArtImage(
+                                        albumId = track.albumId,
+                                        trackId = track.id,
+                                        trackUri = track.contentUri,
+                                        artworkUri = track.artworkUri,
+                                        filePath = track.filePath,
+                                        contentDescription = track.title,
+                                        heroQuality = true,
+                                        cornerRadius = 16.dp,
+                                        modifier = Modifier.size(124.dp)
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .background(Color.Black.copy(alpha = 0.52f))
+                                            .padding(horizontal = 12.dp, vertical = 5.dp)
+                                    ) {
+                                        Text(
+                                            text = "絹波 · AURORA SILK · ${track.formatBadge}",
+                                            color = Color.White,
+                                            fontFamily = TakamuraMonoFont,
+                                            fontSize = 9.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            letterSpacing = 0.9.sp,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
                         PlayerStageStyle.ARTWORK -> {
                             var heartBurstCount by remember { mutableIntStateOf(0) }
                             var burstLovedState by remember { mutableStateOf(track.isFavorite) }
@@ -612,7 +677,8 @@ private fun ControlDeckBlock(
     onShowInspector: () -> Unit,
     onShowEq: () -> Unit,
     onShowSpeed: () -> Unit,
-    onShowSleep: () -> Unit
+    onShowSleep: () -> Unit,
+    onOpenArtist: ((String) -> Unit)? = null
 ) {
     val colors = LocalTakamuraColors.current
 
@@ -647,7 +713,12 @@ private fun ControlDeckBlock(
                         fontWeight = FontWeight.Medium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable(enabled = onOpenArtist != null) {
+                                onOpenArtist?.invoke(track.artist)
+                            }
                     )
                     Box(
                         modifier = Modifier
@@ -674,11 +745,12 @@ private fun ControlDeckBlock(
             )
         }
 
-        // Isolated Scrubber + Mono Timestamps + 44dp ±10s Quick Skip
+        // Isolated Scrubber (Studio Bars / Harmonic Wave / Clean Line) + Rolling Timestamps + ±10s Skip
         IsolatedScrubberBlock(
+            trackId = track.id,
             viewModel = viewModel,
             isPlaying = playback.isPlaying,
-            wavyEnabled = prefs.wavySeekbarEnabled,
+            scrubberStyle = prefs.scrubberStyle,
             loopPointAMs = playback.loopPointAMs,
             loopPointBMs = playback.loopPointBMs
         )
@@ -895,9 +967,10 @@ private fun CleanArtworkPagerStage(
 
 @Composable
 private fun IsolatedScrubberBlock(
+    trackId: Long,
     viewModel: TakamuraViewModel,
     isPlaying: Boolean,
-    wavyEnabled: Boolean,
+    scrubberStyle: ScrubberStyle,
     loopPointAMs: Long?,
     loopPointBMs: Long?
 ) {
@@ -905,15 +978,41 @@ private fun IsolatedScrubberBlock(
     val progress by viewModel.progressState.collectAsStateWithLifecycle()
 
     Column(modifier = Modifier.fillMaxWidth()) {
-        PrecisionWaveScrubber(
-            positionMs = progress.positionMs,
-            durationMs = progress.durationMs,
-            isPlaying = isPlaying,
-            wavyEnabled = wavyEnabled,
-            loopPointAMs = loopPointAMs,
-            loopPointBMs = loopPointBMs,
-            onSeekFraction = { viewModel.seekToFraction(it) }
-        )
+        when (scrubberStyle) {
+            ScrubberStyle.WAVEFORM -> {
+                StudioWaveformScrubber(
+                    trackId = trackId,
+                    positionMs = progress.positionMs,
+                    durationMs = progress.durationMs,
+                    isPlaying = isPlaying,
+                    loopPointAMs = loopPointAMs,
+                    loopPointBMs = loopPointBMs,
+                    onSeekFraction = { viewModel.seekToFraction(it) }
+                )
+            }
+            ScrubberStyle.HARMONIC -> {
+                PrecisionWaveScrubber(
+                    positionMs = progress.positionMs,
+                    durationMs = progress.durationMs,
+                    isPlaying = isPlaying,
+                    wavyEnabled = true,
+                    loopPointAMs = loopPointAMs,
+                    loopPointBMs = loopPointBMs,
+                    onSeekFraction = { viewModel.seekToFraction(it) }
+                )
+            }
+            ScrubberStyle.MINIMAL -> {
+                PrecisionWaveScrubber(
+                    positionMs = progress.positionMs,
+                    durationMs = progress.durationMs,
+                    isPlaying = isPlaying,
+                    wavyEnabled = false,
+                    loopPointAMs = loopPointAMs,
+                    loopPointBMs = loopPointBMs,
+                    onSeekFraction = { viewModel.seekToFraction(it) }
+                )
+            }
+        }
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -978,9 +1077,12 @@ private fun SyncedLyricsStage(
     viewModel: TakamuraViewModel
 ) {
     val colors = LocalTakamuraColors.current
+    val reducedMotion = LocalReducedMotion.current
     val progress by viewModel.progressState.collectAsStateWithLifecycle()
+    val track = playback.currentTrack
     val lyrics = playback.lyrics
     val listState = rememberLazyListState()
+    var showLyricsEditor by remember { mutableStateOf(false) }
 
     if (lyrics.isEmpty()) {
         Column(
@@ -993,95 +1095,259 @@ private fun SyncedLyricsStage(
             Text("No Lyrics Found", color = colors.textPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(4.dp))
             Text(
-                text = "Place a matching .lrc file next to this track\nfor synced karaoke lyrics.",
+                text = "Place a matching .lrc file next to this track\nor paste custom synced/plain lyrics below.",
                 color = colors.textSecondary,
                 fontSize = 13.sp,
                 textAlign = TextAlign.Center
             )
-        }
-        return
-    }
-
-    val adjustedPos = progress.positionMs + playback.lyricOffsetMs
-    val activeIdx = remember(adjustedPos, lyrics, playback.isSyncedLyrics) {
-        if (!playback.isSyncedLyrics) -1
-        else lyrics.indexOfLast { it.timeMs <= adjustedPos + 200L }
-    }
-
-    LaunchedEffect(activeIdx) {
-        if (activeIdx >= 0) listState.animateScrollToItem((activeIdx - 2).coerceAtLeast(0))
-    }
-
-    Column(modifier = Modifier.fillMaxSize()) {
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-            contentPadding = PaddingValues(vertical = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp)
-        ) {
-            itemsIndexed(lyrics, key = { idx, line -> "${idx}_${line.timeMs}" }) { idx, line ->
-                val isActive = idx == activeIdx
-                val textColor by animateColorAsState(
-                    targetValue = if (isActive || !playback.isSyncedLyrics) colors.textPrimary else colors.textPrimary.copy(alpha = 0.34f),
-                    animationSpec = spring(stiffness = Spring.StiffnessLow),
-                    label = "lyricCol_$idx"
-                )
-                Text(
-                    text = line.text,
-                    fontSize = if (isActive) 22.sp else 18.sp,
-                    lineHeight = if (isActive) 30.sp else 26.sp,
-                    fontWeight = if (isActive) FontWeight.Bold else FontWeight.SemiBold,
-                    color = textColor,
+            if (track != null) {
+                Spacer(Modifier.height(16.dp))
+                Row(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable(enabled = playback.isSyncedLyrics && line.timeMs >= 0L) {
-                            viewModel.seekToMs((line.timeMs - playback.lyricOffsetMs).coerceAtLeast(0L))
-                        }
-                        .padding(vertical = 4.dp)
-                )
+                        .heightIn(min = 42.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(colors.primaryButton)
+                        .bouncingClickable { showLyricsEditor = true }
+                        .padding(horizontal = 16.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    Icon(Icons.Rounded.Edit, null, tint = colors.onPrimaryButton, modifier = Modifier.size(15.dp))
+                    Text(
+                        text = "Add Custom Lyrics",
+                        color = colors.onPrimaryButton,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
             }
         }
+    } else {
+        val adjustedPos = progress.positionMs + playback.lyricOffsetMs
+        val activeIdx = remember(adjustedPos, lyrics, playback.isSyncedLyrics) {
+            if (!playback.isSyncedLyrics) -1
+            else lyrics.indexOfLast { it.timeMs <= adjustedPos + 200L }
+        }
 
-        if (playback.isSyncedLyrics) {
+        LaunchedEffect(activeIdx) {
+            if (activeIdx >= 0) listState.animateScrollToItem((activeIdx - 2).coerceAtLeast(0))
+        }
+
+        Column(modifier = Modifier.fillMaxSize()) {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                contentPadding = PaddingValues(vertical = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(18.dp)
+            ) {
+                itemsIndexed(lyrics, key = { idx, line -> "${idx}_${line.timeMs}" }) { idx, line ->
+                    val isActive = idx == activeIdx
+                    val textColor by animateColorAsState(
+                        targetValue = if (isActive || !playback.isSyncedLyrics) colors.textPrimary else colors.textPrimary.copy(alpha = 0.34f),
+                        animationSpec = spring(stiffness = Spring.StiffnessLow),
+                        label = "lyricCol_$idx"
+                    )
+                    val lyricScale by animateFloatAsState(
+                        targetValue = if (isActive && !reducedMotion) 1.035f else 1.0f,
+                        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
+                        label = "lyricScale_$idx"
+                    )
+                    Text(
+                        text = line.text,
+                        fontSize = if (isActive) 21.sp else 18.sp,
+                        lineHeight = if (isActive) 29.sp else 26.sp,
+                        fontWeight = if (isActive) FontWeight.Bold else FontWeight.SemiBold,
+                        color = textColor,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .graphicsLayer {
+                                scaleX = lyricScale
+                                scaleY = lyricScale
+                                transformOrigin = TransformOrigin(0f, 0.5f)
+                            }
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(enabled = playback.isSyncedLyrics && line.timeMs >= 0L) {
+                                viewModel.seekToMs((line.timeMs - playback.lyricOffsetMs).coerceAtLeast(0L))
+                            }
+                            .padding(vertical = 4.dp)
+                    )
+                }
+            }
+
             Row(
                 modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
-                horizontalArrangement = Arrangement.Center,
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                SumiCard(shape = RoundedCornerShape(10.dp)) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                if (playback.isSyncedLyrics) {
+                    SumiCard(shape = RoundedCornerShape(10.dp)) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier.height(36.dp).clip(RoundedCornerShape(8.dp)).bouncingClickable { viewModel.adjustLyricOffsetMs(-250L) }.padding(horizontal = 8.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text("-0.25s", color = colors.textSecondary, fontFamily = TakamuraMonoFont, fontSize = 11.sp)
+                            }
+                            Box(
+                                modifier = Modifier.height(36.dp).clip(RoundedCornerShape(8.dp)).bouncingClickable { viewModel.resetLyricOffset() }.padding(horizontal = 6.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "SYNC ${"%+.2f".format(playback.lyricOffsetMs / 1000f)}s",
+                                    color = if (playback.lyricOffsetMs == 0L) colors.textMuted else colors.accent,
+                                    fontFamily = TakamuraMonoFont,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            Box(
+                                modifier = Modifier.height(36.dp).clip(RoundedCornerShape(8.dp)).bouncingClickable { viewModel.adjustLyricOffsetMs(250L) }.padding(horizontal = 8.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text("+0.25s", color = colors.textSecondary, fontFamily = TakamuraMonoFont, fontSize = 11.sp)
+                            }
+                        }
+                    }
+                }
+                if (track != null) {
+                    SumiCard(
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.bouncingClickable { showLyricsEditor = true }
                     ) {
-                        Box(
-                            modifier = Modifier.height(38.dp).clip(RoundedCornerShape(8.dp)).bouncingClickable { viewModel.adjustLyricOffsetMs(-250L) }.padding(horizontal = 10.dp),
-                            contentAlignment = Alignment.Center
+                        Row(
+                            modifier = Modifier.height(40.dp).padding(horizontal = 11.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
-                            Text("-0.25s", color = colors.textSecondary, fontFamily = TakamuraMonoFont, fontSize = 11.5.sp)
-                        }
-                        Box(
-                            modifier = Modifier.height(38.dp).clip(RoundedCornerShape(8.dp)).bouncingClickable { viewModel.resetLyricOffset() }.padding(horizontal = 8.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
+                            Icon(Icons.Rounded.Edit, "Edit lyrics", tint = colors.accent, modifier = Modifier.size(14.dp))
                             Text(
-                                text = "SYNC ${"%+.2f".format(playback.lyricOffsetMs / 1000f)}s",
-                                color = if (playback.lyricOffsetMs == 0L) colors.textMuted else colors.accent,
-                                fontFamily = TakamuraMonoFont,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold
+                                text = "Edit",
+                                color = colors.textPrimary,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                softWrap = false
                             )
-                        }
-                        Box(
-                            modifier = Modifier.height(38.dp).clip(RoundedCornerShape(8.dp)).bouncingClickable { viewModel.adjustLyricOffsetMs(250L) }.padding(horizontal = 10.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text("+0.25s", color = colors.textSecondary, fontFamily = TakamuraMonoFont, fontSize = 11.5.sp)
                         }
                     }
                 }
             }
+        }
+    }
+
+    if (showLyricsEditor && track != null) {
+        CustomLyricsEditorSheet(
+            track = track,
+            viewModel = viewModel,
+            onDismiss = { showLyricsEditor = false }
+        )
+    }
+}
+
+@Composable
+private fun CustomLyricsEditorSheet(
+    track: Track,
+    viewModel: TakamuraViewModel,
+    onDismiss: () -> Unit
+) {
+    val colors = LocalTakamuraColors.current
+    var draft by remember(track.id) { mutableStateOf("") }
+    var loaded by remember(track.id) { mutableStateOf(false) }
+
+    LaunchedEffect(track.id) {
+        draft = viewModel.readCustomLyricsRaw(track.id)
+        loaded = true
+    }
+
+    TakamuraBottomSheet(onDismiss = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("CUSTOM LYRICS · 歌詞編集", color = colors.textMuted, fontFamily = TakamuraMonoFont, fontSize = 10.5.sp, letterSpacing = 1.sp)
+                    Text(track.title, color = colors.textPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            Text(
+                text = "Paste plain lyrics or synced [mm:ss.xx] LRC lines. Saved locally on device.",
+                color = colors.textSecondary,
+                fontSize = 12.sp
+            )
+            OutlinedTextField(
+                value = draft,
+                onValueChange = { draft = it },
+                enabled = loaded,
+                placeholder = {
+                    Text(
+                        text = "[00:12.50] First line of lyrics\n[00:18.00] Second line...",
+                        color = colors.textMuted,
+                        fontSize = 12.5.sp
+                    )
+                },
+                minLines = 7,
+                maxLines = 11,
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = colors.accent,
+                    unfocusedBorderColor = colors.hairline,
+                    focusedTextColor = colors.textPrimary,
+                    unfocusedTextColor = colors.textPrimary,
+                    cursorColor = colors.accent
+                ),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 44.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(colors.surface)
+                        .border(0.7.dp, colors.hairline, RoundedCornerShape(10.dp))
+                        .bouncingClickable {
+                            viewModel.saveCustomLyrics(track.id, "")
+                            onDismiss()
+                        }
+                        .padding(vertical = 10.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("Clear", color = colors.shuRed, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                }
+                Box(
+                    modifier = Modifier
+                        .weight(2f)
+                        .heightIn(min = 44.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(colors.primaryButton)
+                        .bouncingClickable {
+                            viewModel.saveCustomLyrics(track.id, draft)
+                            onDismiss()
+                        }
+                        .padding(vertical = 10.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("Save Lyrics", color = colors.onPrimaryButton, fontSize = 13.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                }
+            }
+            Spacer(Modifier.height(6.dp))
         }
     }
 }
@@ -1291,7 +1557,32 @@ fun SoundStudioBottomSheet(
                     Text("SOUND STUDIO · 音響", color = colors.textMuted, fontFamily = TakamuraMonoFont, fontSize = 10.5.sp, letterSpacing = 1.2.sp)
                     Text("Equalizer & Space", color = colors.textPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                 }
-                TakamuraSwitch(checked = equalizer.enabled, onCheckedChange = { viewModel.setEqEnabled(it) })
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .heightIn(min = 34.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(colors.surface)
+                            .border(0.7.dp, colors.hairline, RoundedCornerShape(8.dp))
+                            .bouncingClickable { viewModel.resetEqToFlat() }
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Reset",
+                            color = colors.textSecondary,
+                            fontFamily = TakamuraMonoFont,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                    TakamuraSwitch(checked = equalizer.enabled, onCheckedChange = { viewModel.setEqEnabled(it) })
+                }
             }
 
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1592,3 +1883,32 @@ private fun SleepTimerBottomSheet(
         }
     }
 }
+
+@Composable
+fun QuickQueueBottomSheet(
+    playback: PlaybackMetaState,
+    viewModel: TakamuraViewModel,
+    onDismiss: () -> Unit
+) {
+    TakamuraBottomSheet(onDismiss = onDismiss) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(430.dp)
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp, vertical = 6.dp)
+        ) {
+            InteractiveQueueStage(
+                playback = playback,
+                onJump = { idx ->
+                    viewModel.jumpToQueueIndex(idx)
+                    onDismiss()
+                },
+                onRemove = { viewModel.removeFromQueue(it) },
+                onMove = { from, to -> viewModel.moveQueueItem(from, to) },
+                onClearUpcoming = { viewModel.clearUpcomingQueue() }
+            )
+        }
+    }
+}
+

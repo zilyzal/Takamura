@@ -485,6 +485,7 @@ fun ShojiNavigationDrawer(
     eqEnabled: Boolean,
     onDismiss: () -> Unit,
     onSelectTab: (ShizukaTab) -> Unit,
+    onOpenInsights: () -> Unit,
     onOpenSoundStudio: () -> Unit,
     onOpenSettings: () -> Unit,
     onSelectTheme: (ThemePreset) -> Unit,
@@ -499,8 +500,8 @@ fun ShojiNavigationDrawer(
 
     androidx.compose.animation.AnimatedVisibility(
         visible = visible,
-        enter = fadeIn(tween(240)),
-        exit = fadeOut(tween(180))
+        enter = fadeIn(tween(220)),
+        exit = fadeOut(tween(160))
     ) {
         Box(
             modifier = Modifier
@@ -517,9 +518,9 @@ fun ShojiNavigationDrawer(
     androidx.compose.animation.AnimatedVisibility(
         visible = visible,
         enter = slideInHorizontally(
-            animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow)
-        ) { -it } + fadeIn(tween(180)),
-        exit = slideOutHorizontally(tween(200)) { -it } + fadeOut(tween(160))
+            animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 560f)
+        ) { -it } + fadeIn(tween(160)),
+        exit = slideOutHorizontally(tween(180)) { -it } + fadeOut(tween(140))
     ) {
         val drawerShape = RoundedCornerShape(topEnd = 24.dp, bottomEnd = 24.dp)
         Column(
@@ -553,11 +554,11 @@ fun ShojiNavigationDrawer(
                             .border(1.dp, colors.accent.copy(alpha = 0.7f), RoundedCornerShape(10.dp)),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text("風", color = colors.accent, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                        Text("雅", color = colors.accent, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                     }
                     Column {
                         Text("Takamura", color = colors.textPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                        Text("KAZE · v6.1", color = colors.textMuted, fontFamily = TakamuraMonoFont, fontSize = 10.sp, letterSpacing = 1.sp)
+                        Text("MIYABI · v7.0", color = colors.textMuted, fontFamily = TakamuraMonoFont, fontSize = 10.sp, letterSpacing = 1.sp)
                     }
                 }
 
@@ -572,9 +573,14 @@ fun ShojiNavigationDrawer(
                 }
             }
 
-            // Listening Insights Telemetry Card
+            // Clickable Listening Insights Telemetry Card
             SumiCard(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .bouncingClickable(scaleDown = 0.97f) {
+                        onDismiss()
+                        onOpenInsights()
+                    },
                 shape = RoundedCornerShape(14.dp),
                 elevated = true
             ) {
@@ -611,8 +617,18 @@ fun ShojiNavigationDrawer(
 
             HairlineDivider()
 
-            // Studio & Settings
+            // Insights, Studio & Settings
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                ShojiMenuRow(
+                    icon = Icons.Rounded.GraphicEq,
+                    label = "Listening Insights",
+                    jpLabel = "記録",
+                    active = false,
+                    onClick = {
+                        onDismiss()
+                        onOpenInsights()
+                    }
+                )
                 ShojiMenuRow(
                     icon = Icons.Rounded.Equalizer,
                     label = "Sound Studio EQ",
@@ -859,11 +875,10 @@ private fun BatchBarAction(
 }
 
 /**
- * Focal Hero Surface #1 — Floating Liquid-Glass Now Playing Island ("Hibiki Floating Island"):
- * - Fluid height (heightIn) so text never clips at large phone font sizes
- * - Prismal AGSL Fresnel glass rim + fingertip touch-origin light ripple
- * - Spinning circular mini artwork, horizontal flick-to-skip, vertical drag-up to expand
- * - Live circular arc progress ring around Play/Pause!
+ * Focal Hero Surface #1 — "Miyabi Floating Capsule" (Zero Rotating Cover!):
+ * - Crisp non-rotating 46dp rounded-square album jacket (12dp concentric radius) with smooth slide+fade on track skip
+ * - Dynamic album-tinted ambient wash + Mirage pulsing specular rim + fingertip light ripple
+ * - Spring-tilt horizontal flick-to-skip, Quick Queue peek button, circular progress ring around Play/Pause
  */
 @Composable
 fun HibikiFloatingIsland(
@@ -876,40 +891,30 @@ fun HibikiFloatingIsland(
     onTogglePlay: () -> Unit,
     onSkipNext: () -> Unit,
     onSkipPrev: () -> Unit,
+    onOpenQuickQueue: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = LocalTakamuraColors.current
-    val reducedMotion = LocalReducedMotion.current
     val view = LocalView.current
     val scope = rememberCoroutineScope()
 
-    val outerRadius = 26.dp
+    val outerRadius = 22.dp
     val pad = 8.dp
     val innerRadius = concentricInnerRadius(outerRadius, pad)
 
     val swipeX = remember { Animatable(0f) }
     var lastVerticalVel by remember { mutableFloatStateOf(0f) }
-    var miniDiscDeg by remember { mutableFloatStateOf(0f) }
-
-    LaunchedEffect(isPlaying, reducedMotion) {
-        if (!isPlaying || reducedMotion) return@LaunchedEffect
-        var lastNs = 0L
-        while (true) {
-            withInfiniteAnimationFrameNanos { frameNs ->
-                if (lastNs != 0L) {
-                    val dt = (frameNs - lastNs) / 1_000_000_000f
-                    miniDiscDeg = (miniDiscDeg + dt * 36f) % 360f
-                }
-                lastNs = frameNs
-            }
-        }
-    }
 
     val capsuleBg = if (colors.isLight) {
         colors.surface.copy(alpha = 0.97f)
     } else {
-        colors.surfaceElevated.copy(alpha = 0.95f)
+        colors.surfaceElevated.copy(alpha = 0.96f)
     }
+    val ambientWash = androidx.compose.ui.graphics.Brush.horizontalGradient(
+        0.0f to colors.glow.copy(alpha = if (colors.isLight) 0.10f else 0.22f),
+        0.55f to Color.Transparent,
+        1.0f to Color.Transparent
+    )
 
     Box(
         modifier = modifier
@@ -921,6 +926,9 @@ fun HibikiFloatingIsland(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 64.dp)
+                .graphicsLayer {
+                    rotationZ = (swipeX.value * 0.015f).coerceIn(-2.0f, 2.0f)
+                }
                 .shadow(
                     elevation = if (colors.isLight) 10.dp else 16.dp,
                     shape = RoundedCornerShape(outerRadius),
@@ -929,7 +937,8 @@ fun HibikiFloatingIsland(
                 )
                 .clip(RoundedCornerShape(outerRadius))
                 .background(capsuleBg)
-                .miragePulsingRim(cornerRadius = outerRadius, isPlaying = isPlaying, borderWidth = 1.4.dp)
+                .background(ambientWash)
+                .miragePulsingRim(cornerRadius = outerRadius, isPlaying = isPlaying, borderWidth = 1.35.dp)
                 .prismalTouchRipple(colors.accent.copy(alpha = 0.50f))
                 .pointerInput(track.id) {
                     detectVerticalDragGestures(
@@ -959,21 +968,21 @@ fun HibikiFloatingIsland(
                         },
                         onDragEnd = {
                             when {
-                                swipeX.value < -62f -> {
+                                swipeX.value < -60f -> {
                                     view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                                     onSkipNext()
                                 }
-                                swipeX.value > 62f -> {
+                                swipeX.value > 60f -> {
                                     view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                                     onSkipPrev()
                                 }
                             }
                             scope.launch {
-                                swipeX.animateTo(0f, spring(dampingRatio = Spring.DampingRatioNoBouncy))
+                                swipeX.animateTo(0f, spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 620f))
                             }
                         },
                         onDragCancel = {
-                            scope.launch { swipeX.animateTo(0f, spring()) }
+                            scope.launch { swipeX.animateTo(0f, spring(dampingRatio = Spring.DampingRatioNoBouncy)) }
                         }
                     )
                 }
@@ -986,31 +995,27 @@ fun HibikiFloatingIsland(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .graphicsLayer { translationX = swipeX.value * 0.45f },
+                    .graphicsLayer { translationX = swipeX.value * 0.42f },
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(46.dp)
-                        .graphicsLayer { rotationZ = miniDiscDeg },
-                    contentAlignment = Alignment.Center
-                ) {
+                // Crisp Non-Rotating Rounded-Square Album Jacket with Smooth Slide+Fade Track Switch
+                AnimatedContent(
+                    targetState = track,
+                    transitionSpec = {
+                        (slideInHorizontally(tween(200)) { it / 4 } + fadeIn(tween(180)) + scaleIn(initialScale = 0.92f)) togetherWith
+                            (slideOutHorizontally(tween(140)) { -it / 4 } + fadeOut(tween(130)))
+                    },
+                    label = "miniJacketSwitch"
+                ) { item ->
                     AlbumArtImage(
-                        albumId = track.albumId,
-                        trackId = track.id,
-                        trackUri = track.contentUri,
-                        artworkUri = track.artworkUri,
-                        filePath = track.filePath,
-                        contentDescription = track.title,
-                        shape = CircleShape,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                    Box(
-                        modifier = Modifier
-                            .size(9.dp)
-                            .clip(CircleShape)
-                            .background(colors.background)
-                            .border(1.dp, colors.accent, CircleShape)
+                        albumId = item.albumId,
+                        trackId = item.id,
+                        trackUri = item.contentUri,
+                        artworkUri = item.artworkUri,
+                        filePath = item.filePath,
+                        contentDescription = item.title,
+                        cornerRadius = innerRadius,
+                        modifier = Modifier.size(46.dp)
                     )
                 }
 
@@ -1047,17 +1052,34 @@ fun HibikiFloatingIsland(
                     )
                 }
 
-                Spacer(Modifier.width(6.dp))
+                Spacer(Modifier.width(4.dp))
 
+                // Quick Queue Peek Button
                 Box(
                     modifier = Modifier
-                        .size(46.dp)
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .bouncingClickable(scaleDown = 0.90f, onClick = onOpenQuickQueue),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
+                        contentDescription = "Up Next Queue",
+                        tint = colors.textSecondary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+
+                // Play/Pause wrapped in Live Circular Arc Progress Ring
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
                         .clip(CircleShape)
                         .bouncingClickable(scaleDown = 0.90f, onClick = onTogglePlay),
                     contentAlignment = Alignment.Center
                 ) {
                     Canvas(modifier = Modifier.fillMaxSize()) {
-                        val stroke = 2.3.dp.toPx()
+                        val stroke = 2.2.dp.toPx()
                         val inset = stroke / 2f + 1.dp.toPx()
                         val arcSize = Size(size.width - inset * 2f, size.height - inset * 2f)
                         val tl = Offset(inset, inset)
@@ -1086,7 +1108,7 @@ fun HibikiFloatingIsland(
 
                     Box(
                         modifier = Modifier
-                            .size(36.dp)
+                            .size(35.dp)
                             .clip(CircleShape)
                             .background(colors.primaryButton),
                         contentAlignment = Alignment.Center
@@ -1096,18 +1118,16 @@ fun HibikiFloatingIsland(
                             contentDescription = if (isPlaying) "Pause" else "Play",
                             tint = colors.onPrimaryButton,
                             modifier = Modifier
-                                .size(21.dp)
+                                .size(20.dp)
                                 .offset(x = if (isPlaying) 0.dp else 1.dp)
                         )
                     }
                 }
 
-                Spacer(Modifier.width(2.dp))
-
                 Box(
                     modifier = Modifier
-                        .size(40.dp)
-                        .clip(RoundedCornerShape(innerRadius))
+                        .size(38.dp)
+                        .clip(CircleShape)
                         .bouncingClickable(scaleDown = 0.90f, onClick = onSkipNext),
                     contentAlignment = Alignment.Center
                 ) {

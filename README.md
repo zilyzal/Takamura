@@ -3,14 +3,14 @@
 # 高村 · Takamura
 
 **Offline Hi-Fi Local Music Player for Android 13–17**  
-*Japanese Minimalism · 120Hz GPU AGSL Shaders · Zero Ads · Zero Internet Permission*
+*Miyabi · 雅 — Japanese Architectural Minimalism · 120Hz GPU AGSL Shaders · Zero Ads · Zero Internet Permission*
 
 [![Latest Release](https://img.shields.io/github/v/release/zilyzal/Takamura?style=flat-square&color=E63946&label=Release)](https://github.com/zilyzal/Takamura/releases/latest)
 [![Android API](https://img.shields.io/badge/Android-13%E2%80%9317%20(API%2033%E2%80%9337)-111114?style=flat-square&logo=android&logoColor=white)](https://github.com/zilyzal/Takamura/releases/latest)
 [![Build APK](https://img.shields.io/github/actions/workflow/status/zilyzal/Takamura/build-apk.yml?style=flat-square&label=Release%20APK)](https://github.com/zilyzal/Takamura/actions/workflows/build-apk.yml)
 [![16KB Page Aligned](https://img.shields.io/badge/16KB%20Page%20Aligned-Yes-22C55E?style=flat-square)](https://github.com/zilyzal/Takamura/releases/latest)
 
-[**Download Signed Release APK (v6.1.0)**](https://github.com/zilyzal/Takamura/releases/latest/download/Takamura-release.apk)
+[**Download Signed Release APK (v7.0.0 — MIYABI · 雅)**](https://github.com/zilyzal/Takamura/releases/latest/download/Takamura-release.apk)
 
 </div>
 
@@ -18,33 +18,35 @@
 
 ## Philosophy
 
-**Takamura** (*Kaze · 風*) is crafted for local music collectors who want a fast, calm, tactile offline player with Japanese architectural restraint (*Ma · 間*) and zero visual bloat.
+**Takamura** (*Miyabi · 雅*) is crafted for local music collectors who want a fast, calm, tactile offline player with Japanese architectural restraint (*Ma · 間*), a bespoke Japanese **Torii Gate & Vermilion Sun** adaptive icon, and zero visual bloat.
 
 - **100% Offline & Private** — Plays your local `FLAC`, `WAV`, `ALAC`, `OPUS`, `AAC/M4A`, `OGG`, and `MP3` files straight from device storage with zero network access or tracking.
-- **Built for 120Hz OLED Displays** — True `#000000` AMOLED dark themes + crisp Light *Washi Paper* theme, GPU-only `graphicsLayer` and custom Android 13–17 **AGSL `RuntimeShader`** effects, and isolated 75ms playback progress updates so scrolling stays locked at 120fps.
+- **Built for 120Hz OLED Displays** — True `#000000` AMOLED dark themes + crisp Light *Washi Paper* theme, GPU-only `graphicsLayer` and custom Android 13–17 **AGSL `RuntimeShader`** effects, smooth 150ms album-art ink-settle transitions, and idle-aware polling (`800ms` when paused) so scrolling stays locked at 120fps.
 - **Phone Font-Scale Adaptive** — Built-in **Text Size** control (`Auto`, `Compact`, `Standard`, `Large`) with safe bounded density scaling and fluid `heightIn()` containers so large system font sizes never clip or crowd the UI.
 
 ---
 
-## Features
+## What's New & Core Features
 
-### Library & Navigation
-- **Latest-First Main Page** — Opens immediately to a clean, breathable list of your newest tracks with 1-line filter pills (`Latest`, `Recent`, `Loved`, `Lossless`), instant `Shuffle`, and floating **Scroll-to-Top (`↑`)**.
+### Library, Discovery & Insights
+- **Latest-First Main Page with Subtle Date Markers** — Opens immediately to a clean, breathable list of your newest tracks grouped by subtle Japanese mono markers (`TODAY · 今日`, `THIS WEEK · 今週`, `THIS MONTH · 今月`, `EARLIER · 以前`, toggleable in Settings), 1-line filter pills (`Latest`, `Recent`, `Loved`, `Lossless`), instant `Shuffle`, and floating **Scroll-to-Top (`↑`)**.
+- **Listening Insights (`Kiroku · 記録`)** — Dedicated offline analytics dashboard featuring an **animated radial Codec Donut chart** (Lossless vs Lossy), staggered **growing Top Artists bars**, library storage & hours telemetry, and your **Most-Spun Top 10** leaderboard.
+- **Dynamic Smart Auto-Playlists** — Inside the **Playlists** tab, 4 live offline collections auto-curate from your listening habits: *Most Played*, *Forgotten Gems*, *Recently Played*, and *Lossless Hi-Res*.
 - **Unboxed Editorial Header & 6 Flat Tabs** — Horizontally scrollable zero-clip tabs (`Latest`, `Tracks`, `Albums`, `Artists`, `Playlists`, `Folders`) with animated vermilion ink underline and inline **Morph-to-Search**.
 - **Long-Press Multi-Select Batch Mode** — Long-press any track to batch-add to **Play Next**, **Queue**, **Playlists**, or **Loved** via an animated floating action bar.
-- **Shoji Slide-Out Drawer** — Live **Listening Insights** (total tracks, listening hours, lossless count, total play spins), 1-tap **Text Size** switcher, 7 **Japanese Colorway** orbs, **Sound Studio EQ**, and library rescan.
 - **Full Collection Management** — Shared-element Album fly-out with Parallax hero header, 3-column Artist portrait wall, 2×2 Mosaic Playlists with Rename & `.m3u8` export, Folder browser & Blacklist manager, **Share Audio File**, **Go to Album / Artist**, and **Audio Signal & File Inspector**.
 
-### Studio Now Playing & Audiophile DSP
-- **3 Live Visual Stages**:
+### Floating Mini-Player & Studio Now Playing
+- **Calm Non-Rotating Floating Mini-Player** — Crisp rounded-square jacket with smooth slide+fade track crossfades (no gimmicky spinning cover), album-tinted ambient wash, spring-tilt swipe physics (`rotationZ`), orbiting specular glass rim while playing, and a **1-tap Quick Queue** sheet accessible from any tab.
+- **4 Live Visual Stages**:
   1. **Sleeve (`盤面`)** — 3D perspective swipeable cover deck (`rotationY` + `cameraDistance`) with **double-tap to Love** heart shockwave burst.
   2. **Turntable (`円盤`)** — Interactive finger-scratchable 33⅓ RPM vinyl platter with 48-tick radial spectrum halo and swirling **Mirage Smoke Aura** (drag the edge to scrub!).
   3. **Waves (`音波`)** — Live 32-bar symmetrical Japanese kinetic soundwave visualizer.
-- **Mirage AGSL Shaders** — Orbiting liquid silk color mesh backdrop (band-free with film-grain dithering) + orbiting pulsing specular glass rim on the Floating Now Playing Island while playing (freezes cleanly when paused for 0% idle GPU).
-- **Synced `.lrc` Karaoke Lyrics** — Tap any lyric line to seek, plus live `±0.25s` sync offset controls.
-- **Interactive Reorderable Queue** — Move tracks up/down, remove, clear up next, and see live remaining queue duration.
-- **Persistent 10-Preset Sound Studio** — 5-band interactive Bezier EQ curve, Bass Boost rotary knob, Loudness Gain rotary knob, and 5 Reverb Rooms.
-- **Audiophile Playback Engine** — **A–B Section Loop**, `±10s` quick skip, `0.75×–2.0×` speed with optional **Pitch Lock**, **Skip Silence**, **Smooth 180ms Analog Fade**, **Hardware Audio Offload**, **Sleep Timer** (`15/30/45/60m` or *End of Track*), **Landscape Hi-Fi DAC Split Layout**, and full **Queue + Shuffle + Repeat persistence** across restarts.
+  4. **Aurora (`絹波`)** — 4-ribbon flowing Japanese silk **AGSL GPU shader** reactive to playback energy & album palette.
+- **3 Selectable Scrubber Styles** — Choose between **Studio Waveform Bars (`波形`)** (56 deterministic per-track organic bars with floating drag timestamp & A–B loop coloring), **Harmonic Wave (`音波`)**, or **Clean Line (`静線`)**.
+- **Offline Custom Lyrics Editor & Kinetic Karaoke** — Tap **Edit / Add Custom Lyrics** inside the Lyrics stage to paste plain lyrics or synced `[mm:ss.xx]` LRC lines directly on-device, with kinetic active-line scaling, tap-to-seek, and `±0.25s` sync offset.
+- **Persistent 10-Preset Sound Studio** — 5-band interactive Bezier EQ curve, 1-tap **Reset to Flat**, Bass Boost & Loudness Gain rotary knobs, and 5 Reverb Rooms.
+- **Audiophile Playback Engine** — **A–B Section Loop**, `±10s` quick skip, clickable Artist jump from Now Playing, `0.75×–2.0×` speed with optional **Pitch Lock**, **Skip Silence**, **Smooth 180ms Analog Fade**, **Hardware Audio Offload**, **Sleep Timer** (`15/30/45/60m` or *End of Track*), **Landscape Hi-Fi DAC Split Layout**, and full **Queue + Shuffle + Repeat persistence** across restarts.
 
 ---
 
@@ -56,7 +58,8 @@
 | **Swipe Left** on any track row | **Love / Unlove** track |
 | **Long-Press** any track row | Enter **Multi-Select Batch Mode** |
 | **Drag** right edge of Tracks list | **Fisheye Wave Magnifying A–Z Rail** |
-| **Swipe Left / Right** on Floating Island | Skip **Next / Previous** track |
+| **Swipe Left / Right** on Floating Island | Skip **Next / Previous** track (with spring tilt) |
+| **Tap Queue Icon** on Floating Island | Open **1-Tap Quick Queue** from any tab |
 | **Drag Up / Tap** Floating Island | Continuous **Now Playing** expansion |
 | **Double-Tap** Album Art in Now Playing | **Love / Unlove** with heart burst |
 | **Drag Edge** of Vinyl Turntable | **Scratch / Scrub** forward & backward |

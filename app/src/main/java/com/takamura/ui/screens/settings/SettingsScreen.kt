@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.takamura.domain.model.PlayerStageStyle
+import com.takamura.domain.model.ScrubberStyle
 import com.takamura.domain.model.ThemePreset
 import com.takamura.domain.model.UserPrefs
 import com.takamura.ui.LibraryUiState
@@ -117,7 +118,7 @@ fun SettingsScreen(
                         Text("Settings", color = colors.textPrimary, fontSize = 24.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.6).sp)
                         Text("設定", color = colors.textMuted, fontSize = 12.sp, modifier = Modifier.padding(top = 2.dp))
                     }
-                    Text("TAKAMURA v6.1 KAZE · ANDROID 17 · 120HZ", color = colors.textMuted, fontFamily = TakamuraMonoFont, fontSize = 10.5.sp)
+                    Text("TAKAMURA v7.0 MIYABI · ANDROID 17 · 120HZ", color = colors.textMuted, fontFamily = TakamuraMonoFont, fontSize = 10.5.sp)
                 }
             }
         }
@@ -213,16 +214,58 @@ fun SettingsScreen(
 
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Default Now Playing Stage", color = colors.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                        PlayerStageStyle.entries.chunked(2).forEach { pair ->
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                pair.forEach { style ->
+                                    val selected = prefs.defaultStageStyle == style
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(if (selected) colors.primaryButton else colors.background)
+                                            .border(0.7.dp, if (selected) colors.primaryButton else colors.hairline, RoundedCornerShape(12.dp))
+                                            .bouncingClickable { viewModel.setDefaultStageStyle(style) }
+                                            .padding(horizontal = 8.dp, vertical = 10.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.Center
+                                    ) {
+                                        Text(
+                                            text = style.label,
+                                            color = if (selected) colors.onPrimaryButton else colors.textPrimary,
+                                            fontSize = 12.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = style.jpLabel,
+                                            color = if (selected) colors.onPrimaryButton.copy(alpha = 0.72f) else colors.textMuted,
+                                            fontFamily = TakamuraMonoFont,
+                                            fontSize = 9.5.sp,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                                if (pair.size == 1) Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    }
+
+                    HairlineDivider()
+
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Scrubber Style", color = colors.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            PlayerStageStyle.entries.forEach { style ->
-                                val selected = prefs.defaultStageStyle == style
+                            ScrubberStyle.entries.forEach { style ->
+                                val selected = prefs.scrubberStyle == style
                                 Column(
                                     modifier = Modifier
                                         .weight(1f)
                                         .clip(RoundedCornerShape(12.dp))
                                         .background(if (selected) colors.primaryButton else colors.background)
                                         .border(0.7.dp, if (selected) colors.primaryButton else colors.hairline, RoundedCornerShape(12.dp))
-                                        .bouncingClickable { viewModel.setDefaultStageStyle(style) }
+                                        .bouncingClickable { viewModel.setScrubberStyle(style) }
                                         .padding(horizontal = 6.dp, vertical = 10.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     verticalArrangement = Arrangement.Center
@@ -230,10 +273,11 @@ fun SettingsScreen(
                                     Text(
                                         text = style.label,
                                         color = if (selected) colors.onPrimaryButton else colors.textPrimary,
-                                        fontSize = 12.sp,
+                                        fontSize = 11.5.sp,
                                         fontWeight = FontWeight.Bold,
                                         maxLines = 1,
-                                        softWrap = false
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
                                         text = style.jpLabel,
@@ -247,16 +291,18 @@ fun SettingsScreen(
                         }
                     }
 
+                    HairlineDivider()
+
                     if (!colors.isLight) {
                         SettingToggleRow("Pure AMOLED Black (#000000)", "Zero pixel emission on OLED displays", prefs.amoledBlack) {
                             viewModel.setAmoledBlack(it)
                         }
                     }
-                    SettingToggleRow("Subtle Top Radial Glow", "Clean band-free album aura in Now Playing", prefs.fluidShaderEnabled) {
+                    SettingToggleRow("Silk Mesh Ambient Backdrop", "Zero-banding album color silk glow in Now Playing", prefs.fluidShaderEnabled) {
                         viewModel.setFluidShader(it)
                     }
-                    SettingToggleRow("Harmonic Wave Scrubber", "Subtle flowing waveform on playback progress", prefs.wavySeekbarEnabled) {
-                        viewModel.setWavySeekbar(it)
+                    SettingToggleRow("Latest Feed Date Headers", "Group recent tracks by Today, This Week, and Earlier", prefs.dateHeadersEnabled) {
+                        viewModel.setDateHeadersEnabled(it)
                     }
                 }
             }

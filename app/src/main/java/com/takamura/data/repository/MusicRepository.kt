@@ -217,6 +217,12 @@ class MusicRepository(
     suspend fun loadLyrics(track: Track): Pair<List<LyricLine>, Boolean> =
         scanner.loadLyricsForTrack(track)
 
+    suspend fun saveCustomLyrics(trackId: Long, rawText: String): Boolean =
+        scanner.saveCustomLyrics(trackId, rawText)
+
+    suspend fun readCustomLyricsRaw(trackId: Long): String =
+        scanner.readCustomLyricsRaw(trackId)
+
     suspend fun extractPalette(track: Track): ArtworkPalette =
         artworkEngine.extractPalette(
             albumId = track.albumId,

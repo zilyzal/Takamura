@@ -163,7 +163,46 @@ class MediaLibraryScanner(private val context: Context) {
         return tracks
     }
 
+    private val customLyricsDir: File by lazy {
+        File(context.filesDir, "custom_lyrics").apply { mkdirs() }
+    }
+
+    suspend fun saveCustomLyrics(trackId: Long, rawText: String): Boolean = withContext(Dispatchers.IO) {
+        if (trackId <= 0L) return@withContext false
+        runCatching {
+            val file = File(customLyricsDir, "$trackId.lrc")
+            if (rawText.isBlank()) {
+                if (file.exists()) file.delete()
+            } else {
+                file.writeText(rawText.trim(), Charsets.UTF_8)
+            }
+            true
+        }.getOrDefault(false)
+    }
+
+    suspend fun readCustomLyricsRaw(trackId: Long): String = withContext(Dispatchers.IO) {
+        if (trackId <= 0L) return@withContext ""
+        val file = File(customLyricsDir, "$trackId.lrc")
+        if (file.exists() && file.canRead()) {
+            runCatching { file.readText(Charsets.UTF_8) }.getOrDefault("")
+        } else {
+            ""
+        }
+    }
+
     suspend fun loadLyricsForTrack(track: Track): Pair<List<LyricLine>, Boolean> = withContext(Dispatchers.IO) {
+        // 0. User-saved offline custom lyrics take priority
+        if (track.id > 0L) {
+            val customFile = File(customLyricsDir, "${track.id}.lrc")
+            if (customFile.exists() && customFile.canRead()) {
+                val raw = runCatching { customFile.readText(Charsets.UTF_8) }.getOrNull()
+                if (!raw.isNullOrBlank()) {
+                    val parsed = parseLrc(raw)
+                    if (parsed.first.isNotEmpty()) return@withContext parsed
+                }
+            }
+        }
+
         // 1. Check sidecar .lrc / .txt files next to the audio file
         if (track.filePath.isNotBlank()) {
             val audioFile = File(track.filePath)

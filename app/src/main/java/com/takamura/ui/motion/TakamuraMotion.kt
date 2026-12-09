@@ -1221,7 +1221,7 @@ fun ScrollToTopCapsule(
             contentAlignment = Alignment.Center
         ) {
             Icon(
-                imageVector = androidx.compose.material.icons.Icons.Rounded.KeyboardArrowUp,
+                imageVector = KeyboardArrowUpIcon,
                 contentDescription = "Scroll to top",
                 tint = colors.textPrimary,
                 modifier = Modifier.size(22.dp)
@@ -1229,4 +1229,346 @@ fun ScrollToTopCapsule(
         }
     }
 }
+
+private val KeyboardArrowUpIcon = Icons.Rounded.KeyboardArrowUp
+
+// =========================================================================================
+// 10. MIYABI FLOWING SILK RIBBON AGSL SHADER (4th Live Visual Stage Mode: "Aurora · 絹波")
+// =========================================================================================
+
+private const val MIYABI_FLOW_RIBBON_AGSL = """
+    uniform float2 uRes;
+    uniform float uTime;
+    uniform float4 uBase;
+    uniform float4 uAccent;
+    uniform float4 uSecondary;
+    uniform float uEnergy;
+
+    half4 main(float2 fragCoord) {
+        float2 uv = fragCoord / max(uRes, float2(1.0));
+        float x = uv.x * 2.0 - 1.0;
+        float y = uv.y * 2.0 - 1.0;
+        float t = uTime * 1.15;
+
+        float3 col = uBase.rgb;
+        float totalGlow = 0.0;
+
+        // 4 undulating Japanese silk acoustic ribbons
+        for (int i = 0; i < 4; i++) {
+            float fi = float(i);
+            float freq = 1.8 + fi * 0.62;
+            float speed = 0.85 + fi * 0.28;
+            float amp = (0.14 + 0.06 * sin(t * 0.7 + fi)) * (0.35 + 0.65 * uEnergy);
+            float waveY = sin(x * freq + t * speed + fi * 1.45) * amp
+                        + cos(x * (freq * 1.7) - t * (speed * 0.7)) * (amp * 0.42);
+            float centerShift = (fi - 1.5) * 0.14;
+            float dist = abs(y - (waveY + centerShift));
+
+            float core = smoothstep(0.032, 0.0, dist);
+            float halo = smoothstep(0.24, 0.0, dist) * 0.42;
+
+            float3 ribbonCol = mix(uAccent.rgb, uSecondary.rgb, fi / 3.0);
+            col += ribbonCol * (core * 0.85 + halo) * (0.45 + 0.55 * uEnergy);
+            totalGlow += core + halo;
+        }
+
+        // Subtle horizontal vignette fade at left/right edges
+        float edgeFade = smoothstep(1.0, 0.65, abs(x));
+        col = mix(uBase.rgb, clamp(col, 0.0, 1.0), edgeFade);
+
+        // IGN dither prevents 8-bit OLED banding
+        float ign = fract(52.9829189 * fract(dot(fragCoord, float2(0.06711056, 0.00583715)))) - 0.5;
+        col = clamp(col + ign * (1.2 / 255.0), 0.0, 1.0);
+        return half4(col, 1.0);
+    }
+"""
+
+@Composable
+fun MiyabiFlowRibbonStage(
+    isPlaying: Boolean,
+    primaryColor: Color = LocalTakamuraColors.current.accent,
+    secondaryColor: Color = LocalTakamuraColors.current.accentSecondary,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalTakamuraColors.current
+    val reducedMotion = LocalReducedMotion.current
+    var time by remember { mutableFloatStateOf(0.8f) }
+
+    val energy by animateFloatAsState(
+        targetValue = if (isPlaying) 1f else 0.22f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessLow),
+        label = "ribbonEnergy"
+    )
+
+    LaunchedEffect(isPlaying, reducedMotion) {
+        if (!isPlaying || reducedMotion) return@LaunchedEffect
+        var lastNs = 0L
+        while (true) {
+            withInfiniteAnimationFrameNanos { frameNs ->
+                if (lastNs != 0L) {
+                    val dt = (frameNs - lastNs) / 1_000_000_000f
+                    time = (time + dt) % 600f
+                }
+                lastNs = frameNs
+            }
+        }
+    }
+
+    val shader = remember { RuntimeShader(MIYABI_FLOW_RIBBON_AGSL) }
+    val baseFill = if (colors.isLight) colors.surface else Color(0xFF0A0A0E)
+    Box(
+        modifier = modifier.drawWithCache {
+            val brush = ShaderBrush(shader)
+            onDrawBehind {
+                shader.setFloatUniform("uRes", size.width.coerceAtLeast(1f), size.height.coerceAtLeast(1f))
+                shader.setFloatUniform("uTime", time)
+                shader.setFloatUniform("uBase", baseFill.red, baseFill.green, baseFill.blue, 1f)
+                shader.setFloatUniform("uAccent", primaryColor.red, primaryColor.green, primaryColor.blue, 1f)
+                shader.setFloatUniform("uSecondary", secondaryColor.red, secondaryColor.green, secondaryColor.blue, 1f)
+                shader.setFloatUniform("uEnergy", energy)
+                drawRect(brush = brush)
+            }
+        }
+    )
+}
+
+// =========================================================================================
+// 11. STUDIO WAVEFORM SCRUBBER (56 Deterministic Per-Track Organic Waveform Bars)
+// =========================================================================================
+
+@Composable
+fun StudioWaveformScrubber(
+    trackId: Long,
+    positionMs: Long,
+    durationMs: Long,
+    isPlaying: Boolean,
+    loopPointAMs: Long? = null,
+    loopPointBMs: Long? = null,
+    onSeekFraction: (Float) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalTakamuraColors.current
+    val reducedMotion = LocalReducedMotion.current
+    val view = LocalView.current
+    val density = androidx.compose.ui.platform.LocalDensity.current
+
+    var isScrubbing by remember { mutableStateOf(false) }
+    var scrubFraction by remember { mutableFloatStateOf(0f) }
+    var trackWidthPx by remember { mutableFloatStateOf(1f) }
+    var lastHapticStep by remember { mutableIntStateOf(-1) }
+
+    // Deterministic organic waveform profile uniquely shaped per trackId (zero per-frame alloc)
+    val bars = remember(trackId) {
+        val count = 56
+        FloatArray(count) { i ->
+            val t = i.toFloat() / count.toFloat()
+            val envelope = sin(t * PI).toFloat().coerceIn(0.25f, 1f)
+            val hash = ((trackId * 1103515245L + i * 12345L) xor (i * 2654435761L))
+            val n1 = ((hash ushr 16) and 0xFFL) / 255f
+            val n2 = (sin(i * 0.48 + (trackId % 19) * 0.7) * 0.5 + 0.5).toFloat()
+            (0.20f + (n1 * 0.52f + n2 * 0.48f) * 0.78f * envelope).coerceIn(0.16f, 1.0f)
+        }
+    }
+
+    val safeDur = durationMs.coerceAtLeast(1L)
+    val liveFraction = (positionMs.toFloat() / safeDur.toFloat()).coerceIn(0f, 1f)
+    val displayFraction = if (isScrubbing) scrubFraction else liveFraction
+
+    val pulsePhase = if (isPlaying && !reducedMotion && !isScrubbing) {
+        val inf = rememberInfiniteTransition(label = "wfPulse")
+        val p by inf.animateFloat(
+            initialValue = 0f,
+            targetValue = (PI * 2.0).toFloat(),
+            animationSpec = infiniteRepeatable(tween(1400, easing = LinearEasing), RepeatMode.Restart),
+            label = "wfP"
+        )
+        p
+    } else {
+        0f
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(52.dp)
+            .pointerInput(durationMs) {
+                detectTapGestures { offset ->
+                    val frac = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                    view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                    onSeekFraction(frac)
+                }
+            }
+            .pointerInput(durationMs) {
+                androidx.compose.foundation.gestures.detectHorizontalDragGestures(
+                    onDragStart = { offset ->
+                        isScrubbing = true
+                        scrubFraction = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                        lastHapticStep = (scrubFraction * 24).toInt()
+                    },
+                    onHorizontalDrag = { change, _ ->
+                        change.consume()
+                        val frac = (change.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                        scrubFraction = frac
+                        val step = (frac * 24).toInt()
+                        if (step != lastHapticStep) {
+                            lastHapticStep = step
+                            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                        }
+                    },
+                    onDragEnd = {
+                        onSeekFraction(scrubFraction)
+                        isScrubbing = false
+                    },
+                    onDragCancel = { isScrubbing = false }
+                )
+            }
+    ) {
+        if (isScrubbing) {
+            val previewMs = (scrubFraction * safeDur).toLong()
+            val xPx = (scrubFraction * trackWidthPx).toInt()
+            val bubbleX = (xPx - with(density) { 26.dp.roundToPx() })
+                .coerceIn(0, (trackWidthPx - with(density) { 54.dp.toPx() }).toInt().coerceAtLeast(0))
+            Box(
+                modifier = Modifier
+                    .offset { androidx.compose.ui.unit.IntOffset(bubbleX, -with(density) { 10.dp.roundToPx() }) }
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(colors.primaryButton)
+                    .padding(horizontal = 8.dp, vertical = 2.5.dp)
+            ) {
+                Text(
+                    text = com.takamura.domain.model.formatDuration(previewMs),
+                    color = colors.onPrimaryButton,
+                    fontSize = 11.sp,
+                    fontFamily = TakamuraMonoFont,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(36.dp)
+                .align(Alignment.BottomCenter)
+        ) {
+            trackWidthPx = size.width.coerceAtLeast(1f)
+            val count = bars.size
+            val gap = 2.2.dp.toPx()
+            val barW = ((size.width - gap * (count - 1)) / count).coerceAtLeast(1.8f)
+            val cy = size.height * 0.5f
+            val activeBarFloat = displayFraction * count
+
+            val loopAFrac = loopPointAMs?.let { (it.toFloat() / safeDur.toFloat()).coerceIn(0f, 1f) }
+            val loopBFrac = loopPointBMs?.let { (it.toFloat() / safeDur.toFloat()).coerceIn(0f, 1f) }
+
+            for (i in 0 until count) {
+                val barFrac = (i + 0.5f) / count.toFloat()
+                val played = i < activeBarFloat
+                val nearPlayhead = abs(i - activeBarFloat) < 1.8f && isPlaying && !reducedMotion
+                val boost = if (nearPlayhead) 1f + 0.14f * ((sin(pulsePhase + i) + 1f) * 0.5f) else 1f
+                val h = (size.height * 0.86f * bars[i] * boost).coerceIn(4.dp.toPx(), size.height)
+
+                val inLoop = loopAFrac != null && loopBFrac != null && loopBFrac > loopAFrac &&
+                    barFrac in loopAFrac..loopBFrac
+
+                val col = when {
+                    inLoop && played -> colors.emerald
+                    inLoop -> colors.emerald.copy(alpha = 0.42f)
+                    played -> colors.accent
+                    else -> colors.trackRail
+                }
+
+                val x = i * (barW + gap)
+                drawRoundRect(
+                    color = col,
+                    topLeft = Offset(x, cy - h * 0.5f),
+                    size = Size(barW, h),
+                    cornerRadius = CornerRadius(barW / 2f, barW / 2f)
+                )
+            }
+
+            // Crisp playhead needle
+            val playX = (displayFraction * size.width).coerceIn(2f, size.width - 2f)
+            drawLine(
+                color = colors.textPrimary,
+                start = Offset(playX, 1.dp.toPx()),
+                end = Offset(playX, size.height - 1.dp.toPx()),
+                strokeWidth = if (isScrubbing) 2.6.dp.toPx() else 1.8.dp.toPx(),
+                cap = StrokeCap.Round
+            )
+        }
+    }
+}
+
+// =========================================================================================
+// 12. ANIMATED RADIAL CODEC DONUT CHART (For Kiroku Listening Insights)
+// =========================================================================================
+
+@Composable
+fun AnimatedCodecDonut(
+    losslessFraction: Float,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalTakamuraColors.current
+    val reducedMotion = LocalReducedMotion.current
+    val sweepAnim = remember { Animatable(if (reducedMotion) 1f else 0f) }
+
+    LaunchedEffect(losslessFraction) {
+        if (!reducedMotion) {
+            sweepAnim.snapTo(0f)
+            sweepAnim.animateTo(
+                targetValue = 1f,
+                animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessLow)
+            )
+        } else {
+            sweepAnim.snapTo(1f)
+        }
+    }
+
+    val safeFrac = losslessFraction.coerceIn(0f, 1f)
+    Canvas(modifier = modifier) {
+        val stroke = 9.dp.toPx()
+        val inset = stroke / 2f + 2.dp.toPx()
+        val arcSize = Size(size.width - inset * 2f, size.height - inset * 2f)
+        val topLeft = Offset(inset, inset)
+
+        drawArc(
+            color = colors.trackRail,
+            startAngle = -90f,
+            sweepAngle = 360f,
+            useCenter = false,
+            topLeft = topLeft,
+            size = arcSize,
+            style = Stroke(width = stroke, cap = StrokeCap.Round)
+        )
+
+        val p = sweepAnim.value
+        val lossySweep = (1f - safeFrac) * 360f * p
+        val losslessSweep = safeFrac * 360f * p
+
+        if (lossySweep > 1f) {
+            drawArc(
+                color = colors.accent.copy(alpha = 0.75f),
+                startAngle = -90f + losslessSweep,
+                sweepAngle = lossySweep,
+                useCenter = false,
+                topLeft = topLeft,
+                size = arcSize,
+                style = Stroke(width = stroke, cap = StrokeCap.Round)
+            )
+        }
+        if (losslessSweep > 1f) {
+            drawArc(
+                color = colors.emerald,
+                startAngle = -90f,
+                sweepAngle = losslessSweep,
+                useCenter = false,
+                topLeft = topLeft,
+                size = arcSize,
+                style = Stroke(width = stroke, cap = StrokeCap.Round)
+            )
+        }
+    }
+}
+
 

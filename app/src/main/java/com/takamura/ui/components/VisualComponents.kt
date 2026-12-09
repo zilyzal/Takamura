@@ -293,6 +293,12 @@ fun AlbumArtImage(
     }
 
     val outlineColor = if (colors.isLight) Color.Black.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.10f)
+    val wasCached = remember(albumId, trackId, bucket) { bitmap != null }
+    val artAlpha by animateFloatAsState(
+        targetValue = if (bitmap != null) 1f else 0f,
+        animationSpec = tween(durationMillis = if (wasCached) 0 else 150),
+        label = "artInkFade"
+    )
 
     Box(
         modifier = modifier
@@ -307,107 +313,15 @@ fun AlbumArtImage(
                 bitmap = currentBmp,
                 contentDescription = contentDescription,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = artAlpha }
             )
         } else {
             MinimalistSleevePlaceholder(
                 labelText = contentDescription,
                 modifier = Modifier.fillMaxSize()
             )
-        }
-    }
-}
-
-@Composable
-fun MinimalVinylDisc(
-    albumId: Long,
-    trackId: Long,
-    trackUri: Uri?,
-    artworkUri: Uri?,
-    filePath: String,
-    contentDescription: String,
-    isPlaying: Boolean,
-    modifier: Modifier = Modifier
-) {
-    val colors = LocalTakamuraColors.current
-    val reducedMotion = LocalReducedMotion.current
-    var angleDeg by remember { mutableFloatStateOf(0f) }
-
-    LaunchedEffect(isPlaying, reducedMotion) {
-        if (!isPlaying || reducedMotion) return@LaunchedEffect
-        var lastNs = 0L
-        while (true) {
-            withInfiniteAnimationFrameNanos { frameNs ->
-                if (lastNs != 0L) {
-                    val dt = (frameNs - lastNs) / 1_000_000_000f
-                    angleDeg = (angleDeg + dt * 42f) % 360f
-                }
-                lastNs = frameNs
-            }
-        }
-    }
-
-    Box(
-        modifier = modifier.graphicsLayer { rotationZ = angleDeg },
-        contentAlignment = Alignment.Center
-    ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val r = size.minDimension / 2f
-            val c = center
-            drawCircle(color = Color(0xFF101014), radius = r, center = c)
-
-            val grooveCount = 16
-            for (i in 1..grooveCount) {
-                val frac = 0.44f + (i.toFloat() / grooveCount) * 0.53f
-                drawCircle(
-                    color = Color.White.copy(alpha = if (i % 4 == 0) 0.08f else 0.03f),
-                    radius = r * frac,
-                    center = c,
-                    style = Stroke(width = 0.6.dp.toPx())
-                )
-            }
-
-            drawArc(
-                brush = Brush.sweepGradient(
-                    0.0f to Color.Transparent,
-                    0.10f to Color.White.copy(alpha = 0.11f),
-                    0.22f to Color.Transparent,
-                    0.52f to Color.Transparent,
-                    0.62f to Color.White.copy(alpha = 0.08f),
-                    0.74f to Color.Transparent,
-                    1.0f to Color.Transparent
-                ),
-                startAngle = 0f,
-                sweepAngle = 360f,
-                useCenter = false,
-                style = Stroke(width = r * 0.48f)
-            )
-
-            drawCircle(
-                color = Color.White.copy(alpha = 0.18f),
-                radius = r - 0.8.dp.toPx(),
-                center = c,
-                style = Stroke(width = 0.8.dp.toPx())
-            )
-        }
-
-        AlbumArtImage(
-            albumId = albumId,
-            trackId = trackId,
-            trackUri = trackUri,
-            artworkUri = artworkUri,
-            filePath = filePath,
-            contentDescription = contentDescription,
-            heroQuality = true,
-            shape = CircleShape,
-            modifier = Modifier
-                .fillMaxSize(0.46f)
-                .border(1.dp, Color.White.copy(alpha = 0.24f), CircleShape)
-        )
-
-        Canvas(modifier = Modifier.size(14.dp)) {
-            drawCircle(color = Color(0xFF0A0A0D), radius = size.minDimension / 2f)
-            drawCircle(color = colors.accent, radius = size.minDimension * 0.24f)
         }
     }
 }

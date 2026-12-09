@@ -6,16 +6,16 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- Deep Japanese Sumi Obsidian Backdrop with subtle upper-left vermilion-ink radial glow -->
+    <!-- Deep Japanese Sumi Obsidian Backdrop with warm dawn crimson ambient glow -->
     <path android:pathData="M0,0h108v108h-108z">
         <aapt:attr name="android:fillColor">
             <gradient
                 android:type="radial"
-                android:centerX="36"
-                android:centerY="32"
-                android:gradientRadius="92">
-                <item android:color="#FF1E1116" android:offset="0.0" />
-                <item android:color="#FF0E0E13" android:offset="0.52" />
+                android:centerX="54"
+                android:centerY="44"
+                android:gradientRadius="72">
+                <item android:color="#FF251218" android:offset="0.0" />
+                <item android:color="#FF111016" android:offset="0.52" />
                 <item android:color="#FF07070A" android:offset="1.0" />
             </gradient>
         </aapt:attr>

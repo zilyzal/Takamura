@@ -88,7 +88,9 @@ import com.takamura.ui.components.bouncingClickable
 import com.takamura.ui.screens.albums.AlbumsScreen
 import com.takamura.ui.screens.albums.CrateMode
 import com.takamura.ui.screens.home.HomeScreen
+import com.takamura.ui.screens.insights.InsightsScreen
 import com.takamura.ui.screens.player.NowPlayingSheet
+import com.takamura.ui.screens.player.QuickQueueBottomSheet
 import com.takamura.ui.screens.player.SoundStudioBottomSheet
 import com.takamura.ui.screens.settings.SettingsScreen
 import com.takamura.ui.screens.songs.SongsScreen
@@ -207,7 +209,9 @@ private fun TakamuraShizukaRoot(
     var isDrawerOpen by remember { mutableStateOf(false) }
     var isSearchActive by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
+    var showInsights by remember { mutableStateOf(false) }
     var showSoundStudio by remember { mutableStateOf(false) }
+    var showQuickQueue by remember { mutableStateOf(false) }
     var optionsContext by remember { mutableStateOf<Pair<Track, Long?>?>(null) }
     var inspectorTrack by remember { mutableStateOf<Track?>(null) }
 
@@ -235,11 +239,11 @@ private fun TakamuraShizukaRoot(
         isDrawerOpen = false
     }
 
-    BackHandler(enabled = selectedTrackIds.isNotEmpty() && !isDrawerOpen && !showSettings && playerExpansion.value < 0.2f) {
+    BackHandler(enabled = selectedTrackIds.isNotEmpty() && !isDrawerOpen && !showSettings && !showInsights && playerExpansion.value < 0.2f) {
         selectedTrackIds = emptySet()
     }
 
-    BackHandler(enabled = isSearchActive && selectedTrackIds.isEmpty() && !isDrawerOpen && !showSettings && playerExpansion.value < 0.2f) {
+    BackHandler(enabled = isSearchActive && selectedTrackIds.isEmpty() && !isDrawerOpen && !showSettings && !showInsights && playerExpansion.value < 0.2f) {
         isSearchActive = false
         viewModel.setSearchQuery("")
     }
@@ -303,26 +307,41 @@ private fun TakamuraShizukaRoot(
                     }
                 )
             } else {
+                val rootOverlay = when {
+                    showSettings -> 1
+                    showInsights -> 2
+                    else -> 0
+                }
                 AnimatedContent(
-                    targetState = showSettings,
+                    targetState = rootOverlay,
                     transitionSpec = {
-                        if (targetState) {
+                        if (targetState > 0) {
                             (fadeIn(tween(160)) + slideInVertically { it / 20 }) togetherWith fadeOut(tween(115))
                         } else {
                             fadeIn(tween(150)) togetherWith (fadeOut(tween(130)) + slideOutVertically { it / 20 })
                         }
                     },
-                    label = "rootSettingsSwitch"
-                ) { inSettings ->
-                    if (inSettings) {
-                        SettingsScreen(
+                    label = "rootOverlaySwitch"
+                ) { screen ->
+                    when (screen) {
+                        1 -> SettingsScreen(
                             library = library,
                             prefs = prefs,
                             viewModel = viewModel,
                             onBack = { showSettings = false }
                         )
-                    } else {
-                        Box(modifier = Modifier.fillMaxSize()) {
+
+                        2 -> InsightsScreen(
+                            library = library,
+                            playback = playback,
+                            onBack = { showInsights = false },
+                            onPlayTracks = { list, idx, shuf -> viewModel.playTracks(list, idx, shuf) },
+                            onTrackMore = { optionsContext = it to null },
+                            onPlayNext = { viewModel.playNext(it) },
+                            onToggleFavorite = { viewModel.toggleFavorite(it) }
+                        )
+
+                        else -> Box(modifier = Modifier.fillMaxSize()) {
                             // Structural Column: Header ALWAYS occupies exact natural height at ANY font scale!
                             Column(modifier = Modifier.fillMaxSize()) {
                                 ShizukaHeader(
@@ -379,6 +398,7 @@ private fun TakamuraShizukaRoot(
                                             library = library,
                                             playback = playback,
                                             selectedTrackIds = selectedTrackIds,
+                                            dateHeadersEnabled = prefs.dateHeadersEnabled,
                                             bottomPadding = contentBottomPadding,
                                             onPlayTrackList = { list, idx, shuf -> viewModel.playTracks(list, idx, shuf) },
                                             onTrackMore = { optionsContext = it to null },
@@ -518,6 +538,7 @@ private fun TakamuraShizukaRoot(
                                         onExpand = {
                                             scope.launch { playerExpansion.animateTo(1f, sheetSpring) }
                                         },
+                                        onOpenQuickQueue = { showQuickQueue = true },
                                         onVerticalDragDelta = { upPx ->
                                             scope.launch {
                                                 val next = (playerExpansion.value + upPx / screenHeightPx).coerceIn(0f, 1f)
@@ -544,6 +565,7 @@ private fun TakamuraShizukaRoot(
                                 eqEnabled = equalizer.enabled,
                                 onDismiss = { isDrawerOpen = false },
                                 onSelectTab = { tab -> selectedTabName = tab.name },
+                                onOpenInsights = { showInsights = true },
                                 onOpenSoundStudio = { showSoundStudio = true },
                                 onOpenSettings = { showSettings = true },
                                 onSelectTheme = { viewModel.setThemePreset(it) },
@@ -579,6 +601,12 @@ private fun TakamuraShizukaRoot(
                 onPredictiveBackProgress = { p -> predictiveBackShrink = p },
                 onCollapse = {
                     scope.launch { playerExpansion.animateTo(0f, sheetSpring) }
+                },
+                onOpenArtist = { artist ->
+                    scope.launch { playerExpansion.animateTo(0f, sheetSpring) }
+                    viewModel.setSearchQuery(artist)
+                    isSearchActive = true
+                    selectedTabName = ShizukaTab.TRACKS.name
                 },
                 modifier = Modifier
                     .fillMaxSize()
@@ -651,6 +679,15 @@ private fun TakamuraShizukaRoot(
         )
     }
 
+    // Mini-Player 1-Tap Quick Queue Modal
+    if (showQuickQueue) {
+        QuickQueueBottomSheet(
+            playback = playback,
+            viewModel = viewModel,
+            onDismiss = { showQuickQueue = false }
+        )
+    }
+
     // Track Options Modal
     val context = androidx.compose.ui.platform.LocalContext.current
     optionsContext?.let { (selected, playlistContextId) ->
@@ -708,6 +745,7 @@ private fun FloatingIslandWithIsolatedProgress(
     isPlaying: Boolean,
     viewModel: TakamuraViewModel,
     onExpand: () -> Unit,
+    onOpenQuickQueue: () -> Unit,
     onVerticalDragDelta: (Float) -> Unit,
     onVerticalDragEnd: (Float) -> Unit
 ) {
@@ -717,6 +755,7 @@ private fun FloatingIslandWithIsolatedProgress(
         isPlaying = isPlaying,
         progressProvider = { progress.fraction },
         onExpand = onExpand,
+        onOpenQuickQueue = onOpenQuickQueue,
         onVerticalDragDelta = onVerticalDragDelta,
         onVerticalDragEnd = onVerticalDragEnd,
         onTogglePlay = { viewModel.togglePlayPause() },
@@ -755,11 +794,11 @@ private fun PermissionOnboardingStage(
                         .border(1.dp, colors.accent.copy(alpha = 0.7f), RoundedCornerShape(14.dp)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text("風", color = colors.accent, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                    Text("雅", color = colors.accent, fontSize = 24.sp, fontWeight = FontWeight.Bold)
                 }
                 Spacer(Modifier.height(16.dp))
                 Text(
-                    text = "TAKAMURA · KAZE v6.1",
+                    text = "TAKAMURA · MIYABI v7.0",
                     color = colors.textMuted,
                     fontFamily = TakamuraMonoFont,
                     fontSize = 10.5.sp,
